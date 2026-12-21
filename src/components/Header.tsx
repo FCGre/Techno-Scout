@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FeedSource } from '../../shared/types.ts';
+import { SourceLogo } from './SourceLogo.tsx';
 
 export type NavSection = 'home' | 'ai' | 'programming' | 'sources' | 'saved';
 
@@ -216,7 +217,10 @@ function PaneContent({
                       {isActive && (
                         <span className="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-3.5 rounded-full bg-[#005FB8] dark:bg-[#60CDFF]" />
                       )}
-                      <span className="truncate">{src.name}</span>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <SourceLogo sourceId={src.id} name={src.name} size="sm" />
+                        <span className="truncate">{src.name}</span>
+                      </span>
                       <span className="text-[11px] font-mono tabular-nums text-[#707070] dark:text-[#909090] shrink-0 mr-2">
                         {count}
                       </span>

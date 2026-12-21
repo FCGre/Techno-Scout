@@ -40,6 +40,12 @@ const rssParser = new Parser({
     'User-Agent': 'DidebanTechNewsReader/3.0',
     Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml',
   },
+  customFields: {
+    item: [
+      ['media:content', 'mediaContent', { keepArray: true }],
+      ['media:thumbnail', 'mediaThumbnail', { keepArray: true }],
+    ],
+  },
 });
 
 const CATEGORY_LABELS: Record<Exclude<CategoryId, 'all'>, string> = {
@@ -257,21 +263,152 @@ function detectPersianCategory(
   return fallback;
 }
 
+const BAD_IMAGE_URL_REGEX =
+  /s\.w\.org\/images\/core\/emoji|\/emoji\/|wp-smiley|wp-includes\/images|gravatar|pixel|tracker|1x1|feedburner|doubleclick|adsense|favicon|apple-touch-icon|\/icons?\/|badge|sprite|placeholder|blank\.gif|data:image/i;
+
+function isUsableArticleImageUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim().replace(/^http:\/\//i, 'https://');
+  const safe = sanitizeSafeUrl(trimmed, '');
+  if (!safe) return undefined;
+  if (BAD_IMAGE_URL_REGEX.test(safe)) return undefined;
+  if (/\.svg(\?|$)/i.test(safe)) return undefined;
+  return safe;
+}
+
+function extractUrlFromMediaField(field: unknown): string | undefined {
+  if (!field) return undefined;
+  const arr = Array.isArray(field) ? field : [field];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as { $?: { url?: string; medium?: string; type?: string }; url?: string };
+    const candidate = obj.$?.url ?? obj.url;
+    const usable = isUsableArticleImageUrl(candidate);
+    if (usable) return usable;
+  }
+  return undefined;
+}
+
 function extractImageFromEntry(entry: Record<string, unknown>): string | undefined {
   const enclosure = entry.enclosure as { url?: string; type?: string } | undefined;
   if (enclosure?.url && (!enclosure.type || enclosure.type.startsWith('image/'))) {
-    const safe = sanitizeSafeUrl(enclosure.url, '');
-    if (safe) return safe;
+    const usable = isUsableArticleImageUrl(enclosure.url);
+    if (usable) return usable;
   }
-  const rawHtml = String(entry['content:encoded'] ?? entry.content ?? '');
-  const imgMatch = rawHtml.match(/<img[^>]+src=["'](https:\/\/[^"']+)["']/i);
-  if (imgMatch?.[1]) {
-    const safe = sanitizeSafeUrl(imgMatch[1], '');
-    if (safe && !safe.includes('pixel') && !safe.includes('tracker')) {
-      return safe;
+
+  const fromMediaContent = extractUrlFromMediaField(entry.mediaContent);
+  if (fromMediaContent) return fromMediaContent;
+
+  const fromMediaThumb = extractUrlFromMediaField(entry.mediaThumbnail);
+  if (fromMediaThumb) return fromMediaThumb;
+
+  const rawHtml = [
+    entry['content:encoded'],
+    entry.content,
+    entry.description,
+    entry.summary,
+  ]
+    .filter(Boolean)
+    .map(String)
+    .join(' ');
+
+  const imgTagRegex = /<img\b[^>]*>/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = imgTagRegex.exec(rawHtml)) !== null) {
+    const tag = tagMatch[0];
+    // Skip WordPress inline emojis and tiny smiley icons immediately
+    if (/wp-smiley|class=["'][^"']*emoji|width=["'](?:[1-9]|[1-6]\d|72)["']/i.test(tag)) {
+      continue;
     }
+    const srcMatch =
+      tag.match(/\bdata-lazy-src=["'](https?:\/\/[^"']+)["']/i) ??
+      tag.match(/\bdata-src=["'](https?:\/\/[^"']+)["']/i) ??
+      tag.match(/\bsrc=["'](https?:\/\/[^"']+)["']/i);
+    const usable = isUsableArticleImageUrl(srcMatch?.[1]);
+    if (usable) return usable;
   }
+
   return undefined;
+}
+
+const ogImageCache = new Map<string, string | null>();
+let enrichInFlight = false;
+
+async function enrichMissingArticleImages(allowedHosts: Set<string>): Promise<void> {
+  if (enrichInFlight) return;
+  enrichInFlight = true;
+  try {
+    const targets = cachedLiveArticles
+      .filter((a) => !a.imageUrl && !ogImageCache.has(a.sourceUrl))
+      .slice(0, 45);
+
+    const concurrency = 5;
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < targets.length) {
+        const idx = cursor++;
+        const article = targets[idx];
+        if (!article) break;
+
+        const validUrl = isAllowedArticleUrl(article.sourceUrl, allowedHosts);
+        if (!validUrl) {
+          ogImageCache.set(article.sourceUrl, null);
+          continue;
+        }
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5500);
+        try {
+          const res = await fetch(validUrl.toString(), {
+            signal: ctrl.signal,
+            redirect: 'follow',
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml;q=0.8,*/*;q=0.5',
+            },
+          });
+          if (!res.ok) {
+            ogImageCache.set(article.sourceUrl, null);
+            continue;
+          }
+          if (res.url && !isAllowedArticleUrl(res.url, allowedHosts)) {
+            ogImageCache.set(article.sourceUrl, null);
+            continue;
+          }
+          const ct = res.headers.get('content-type') ?? '';
+          if (!ct.includes('html')) {
+            ogImageCache.set(article.sourceUrl, null);
+            continue;
+          }
+          const text = await res.text();
+          // Head slice contains og:image/twitter:image
+          const head = text.slice(0, 65000);
+          const match =
+            head.match(/<meta[^>]+property=["']og:image["'][^>]+content=["'](https?:\/\/[^"']+)["']/i) ??
+            head.match(/<meta[^>]+content=["'](https?:\/\/[^"']+)["'][^>]+property=["']og:image["']/i) ??
+            head.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["'](https?:\/\/[^"']+)["']/i) ??
+            head.match(/<meta[^>]+content=["'](https?:\/\/[^"']+)["'][^>]+name=["']twitter:image["']/i);
+          const usable = isUsableArticleImageUrl(match?.[1]);
+          if (usable && !/logo|default-og|site-icon/i.test(usable)) {
+            ogImageCache.set(article.sourceUrl, usable);
+            article.imageUrl = usable;
+          } else {
+            ogImageCache.set(article.sourceUrl, null);
+          }
+        } catch {
+          ogImageCache.set(article.sourceUrl, null);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  } finally {
+    enrichInFlight = false;
+  }
 }
 
 function formatDateFa(isoDate: string): string {
@@ -386,7 +523,14 @@ async function syncPersianFeeds(): Promise<RefreshResponse> {
 
     if (collected.length > 0) {
       const deduped = new Map<string, Article>();
+      const prevById = new Map(cachedLiveArticles.map((a) => [a.id, a]));
       for (const item of [...collected, ...cachedLiveArticles]) {
+        const existing = deduped.get(item.id) ?? prevById.get(item.id);
+        if (!item.imageUrl) {
+          const cachedOg = ogImageCache.get(item.sourceUrl);
+          if (cachedOg) item.imageUrl = cachedOg;
+          else if (existing?.imageUrl) item.imageUrl = existing.imageUrl;
+        }
         deduped.set(item.id, item);
       }
       const sorted = Array.from(deduped.values()).sort(
@@ -394,6 +538,10 @@ async function syncPersianFeeds(): Promise<RefreshResponse> {
       );
       cachedLiveArticles = sorted.slice(0, 260);
     }
+
+    // Fire-and-forget polite og:image enrichment for imageless live articles (e.g. Digiato, Toranji)
+    const allowedHosts = getAllowedSourceHosts(dataset);
+    void enrichMissingArticleImages(allowedHosts);
 
     lastRefreshIso = new Date().toISOString();
     lastSourcesOnline = sourcesSucceeded;

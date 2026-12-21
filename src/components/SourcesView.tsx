@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import { ArrowLeft, ExternalLink, Globe } from 'lucide-react';
 import type { CategoryId, FeedSource } from '../../shared/types.ts';
+import { SourceLogo } from './SourceLogo.tsx';
 
 interface SourcesViewProps {
   sources: FeedSource[];
@@ -70,9 +71,7 @@ export function SourcesView({ sources, bySource, onFilterBySource }: SourcesView
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-[6px] bg-[#005FB8]/10 dark:bg-[#60CDFF]/12 text-[#005FB8] dark:text-[#60CDFF] flex items-center justify-center shrink-0 font-display text-xl leading-none">
-                    {src.name.charAt(0)}
-                  </div>
+                  <SourceLogo sourceId={src.id} name={src.name} size="md" />
                   <div className="min-w-0">
                     <h3 className="font-display text-[21px] leading-tight text-[#1A1A1A] dark:text-white truncate">
                       {src.name}

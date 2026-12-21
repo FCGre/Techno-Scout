@@ -1,0 +1,80 @@
+name: Build Windows EXE (DidebanTech)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'deliverables/**'
+      - 'data/news_data.json'
+      - '.github/workflows/build-exe.yml'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    name: Build DidebanTech.exe on Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: deliverables/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r deliverables/requirements.txt
+
+      - name: Sync latest Persian news dataset for EXE bundle
+        shell: pwsh
+        run: |
+          if (Test-Path "data/news_data.json") {
+            Copy-Item -Path "data/news_data.json" -Destination "deliverables/news_data.json" -Force
+          } elseif (Test-Path "deliverables/DidebanTech_Data.json") {
+            Copy-Item -Path "deliverables/DidebanTech_Data.json" -Destination "deliverables/news_data.json" -Force
+          } else {
+            Write-Error "news_data.json not found!"
+            exit 1
+          }
+
+      - name: Build single-file executable with PyInstaller
+        working-directory: deliverables
+        run: pyinstaller --clean --noconfirm build_exe.spec
+
+      - name: Verify EXE output
+        shell: pwsh
+        run: |
+          $exe = "deliverables/dist/DidebanTech.exe"
+          if (-Not (Test-Path $exe)) {
+            Write-Error "Build failed: $exe was not generated."
+            exit 1
+          }
+          $size = (Get-Item $exe).Length / 1MB
+          Write-Host ("Built successfully: {0} ({1:N2} MB)" -f $exe, $size)
+
+      - name: Upload DidebanTech.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DidebanTech-Windows-EXE
+          path: deliverables/dist/DidebanTech.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release (on version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: deliverables/dist/DidebanTech.exe
+          generate_release_notes: true
