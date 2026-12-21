@@ -1,0 +1,6 @@
+{
+  "name": "دیده‌بان فناوری",
+  "description": "خبرخوان فارسی تخصصی کامپیوتر، تکنولوژی، آی‌تی، هوش مصنوعی و برنامه‌نویسی به همراه سورس پایتون، راهنمای ساخت فایل EXE، فایل داده و گزارش Word پروژه.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
