@@ -6,30 +6,12 @@
   "updatedAtJalali": "۳۰ آذر ۱۴۰۵",
   "description": "خبرخوان فارسی تخصصی کامپیوتر، تکنولوژی، آی‌تی، هوش مصنوعی و برنامه‌نویسی با گردآوری اخبار از ۱۱ وب‌سایت معتبر فناوری فارسی.",
   "categories": [
-    {
-      "id": "all",
-      "label": "همه اخبار"
-    },
-    {
-      "id": "ai",
-      "label": "هوش مصنوعی"
-    },
-    {
-      "id": "programming",
-      "label": "برنامه‌نویسی"
-    },
-    {
-      "id": "hardware",
-      "label": "سخت‌افزار"
-    },
-    {
-      "id": "cybersecurity",
-      "label": "امنیت سایبری"
-    },
-    {
-      "id": "cloud",
-      "label": "ابری و آی‌تی"
-    }
+    { "id": "all", "label": "همه اخبار" },
+    { "id": "ai", "label": "هوش مصنوعی" },
+    { "id": "programming", "label": "برنامه‌نویسی" },
+    { "id": "hardware", "label": "سخت‌افزار" },
+    { "id": "cybersecurity", "label": "امنیت سایبری" },
+    { "id": "cloud", "label": "ابری و آی‌تی" }
   ],
   "feedSources": [
     {
@@ -148,11 +130,7 @@
       "imageUrl": "/src/assets/images/hero_ai_cluster_1797882506825.jpg",
       "imageCaption": "نمای خوشه پردازشی مدرن با چیدمان متقارن رک‌ها و مدیریت بهینه انرژی",
       "sourceUrl": "https://www.zoomit.ir/",
-      "tags": [
-        "هوش مصنوعی",
-        "مراکز داده",
-        "زیرساخت"
-      ],
+      "tags": ["هوش مصنوعی", "مراکز داده", "زیرساخت"],
       "featured": true,
       "language": "fa"
     },
@@ -182,11 +160,7 @@
       "imageUrl": "/src/assets/images/news_python_dev_1797882421453.jpg",
       "imageCaption": "محیط توسعه مدرن پایتون با ساختار کد تمیز و چیدمان مینیمال",
       "sourceUrl": "https://quera.org/blog/",
-      "tags": [
-        "پایتون",
-        "برنامه‌نویسی",
-        "هم‌زمانی"
-      ],
+      "tags": ["پایتون", "برنامه‌نویسی", "هم‌زمانی"],
       "featured": true,
       "language": "fa"
     },
@@ -215,11 +189,7 @@
       "imageUrl": "/src/assets/images/news_chip_silicon_1797882421132.jpg",
       "imageCaption": "نمای ماکرو از سطح سیلیکون پردازنده و مسیرهای ارتباطی دقیق روی زیرلایه",
       "sourceUrl": "https://www.sakhtafzarmag.com/",
-      "tags": [
-        "سخت‌افزار",
-        "پردازنده",
-        "چیپلت"
-      ],
+      "tags": ["سخت‌افزار", "پردازنده", "چیپلت"],
       "featured": true,
       "language": "fa"
     },
@@ -248,11 +218,7 @@
       "imageUrl": "/src/assets/images/news_cyber_security_1797882422963.jpg",
       "imageCaption": "محیط پژوهش و ارزیابی امنیت زیرساخت‌های نرم‌افزاری سازمانی",
       "sourceUrl": "https://peivast.com/",
-      "tags": [
-        "امنیت سایبری",
-        "متن‌باز",
-        "اعتماد صفر"
-      ],
+      "tags": ["امنیت سایبری", "متن‌باز", "اعتماد صفر"],
       "featured": true,
       "language": "fa"
     },
@@ -280,11 +246,7 @@
       "imageUrl": "/src/assets/images/news_cloud_infra_1797882452937.jpg",
       "imageCaption": "پچ‌پنل فیبر نوری منظم در قفسه ارتباطی یک مرکز داده ابری",
       "sourceUrl": "https://www.itiran.com/",
-      "tags": [
-        "رایانش ابری",
-        "شبکه",
-        "لبه شبکه"
-      ],
+      "tags": ["رایانش ابری", "شبکه", "لبه شبکه"],
       "featured": false,
       "language": "fa"
     },
@@ -310,11 +272,7 @@
       "jalaliDate": "۲۷ آذر ۱۴۰۵",
       "readTimeMinutes": 4,
       "sourceUrl": "https://digiato.com/",
-      "tags": [
-        "هوش مصنوعی محلی",
-        "متن‌باز",
-        "حریم خصوصی"
-      ],
+      "tags": ["هوش مصنوعی محلی", "متن‌باز", "حریم خصوصی"],
       "featured": false,
       "language": "fa"
     },
@@ -340,11 +298,7 @@
       "jalaliDate": "۲۷ آذر ۱۴۰۵",
       "readTimeMinutes": 3,
       "sourceUrl": "https://techrato.com/",
-      "tags": [
-        "امنیت",
-        "Passkey",
-        "FIDO2"
-      ],
+      "tags": ["امنیت", "Passkey", "FIDO2"],
       "featured": false,
       "language": "fa"
     },
@@ -370,11 +324,7 @@
       "jalaliDate": "۲۶ آذر ۱۴۰۵",
       "readTimeMinutes": 5,
       "sourceUrl": "https://zoomtech.org/",
-      "tags": [
-        "Rust",
-        "پایتون",
-        "کارایی"
-      ],
+      "tags": ["Rust", "پایتون", "کارایی"],
       "featured": false,
       "language": "fa"
     },
@@ -400,11 +350,7 @@
       "jalaliDate": "۲۶ آذر ۱۴۰۵",
       "readTimeMinutes": 4,
       "sourceUrl": "https://itresan.com/",
-      "tags": [
-        "عامل هوشمند",
-        "مهندسی نرم‌افزار",
-        "هوش مصنوعی"
-      ],
+      "tags": ["عامل هوشمند", "مهندسی نرم‌افزار", "هوش مصنوعی"],
       "featured": false,
       "language": "fa"
     },
@@ -430,11 +376,7 @@
       "jalaliDate": "۲۶ آذر ۱۴۰۵",
       "readTimeMinutes": 4,
       "sourceUrl": "https://toranji.ir/",
-      "tags": [
-        "NPU",
-        "لپ‌تاپ",
-        "سخت‌افزار"
-      ],
+      "tags": ["NPU", "لپ‌تاپ", "سخت‌افزار"],
       "featured": false,
       "language": "fa"
     },
@@ -460,11 +402,7 @@
       "jalaliDate": "۲۵ آذر ۱۴۰۵",
       "readTimeMinutes": 3,
       "sourceUrl": "https://gadgetnews.net/",
-      "tags": [
-        "وای‌فای ۷",
-        "شبکه",
-        "اینترنت"
-      ],
+      "tags": ["وای‌فای ۷", "شبکه", "اینترنت"],
       "featured": false,
       "language": "fa"
     },
@@ -490,11 +428,7 @@
       "jalaliDate": "۲۵ آذر ۱۴۰۵",
       "readTimeMinutes": 5,
       "sourceUrl": "https://quera.org/blog/",
-      "tags": [
-        "فرانت‌اند",
-        "تایپ‌اسکریپت",
-        "انیمیشن"
-      ],
+      "tags": ["فرانت‌اند", "تایپ‌اسکریپت", "انیمیشن"],
       "featured": false,
       "language": "fa"
     },
@@ -520,11 +454,7 @@
       "jalaliDate": "۲۴ آذر ۱۴۰۵",
       "readTimeMinutes": 5,
       "sourceUrl": "https://peivast.com/",
-      "tags": [
-        "معماری ابری",
-        "زیرساخت",
-        "پایش"
-      ],
+      "tags": ["معماری ابری", "زیرساخت", "پایش"],
       "featured": false,
       "language": "fa"
     },
@@ -550,11 +480,7 @@
       "jalaliDate": "۲۴ آذر ۱۴۰۵",
       "readTimeMinutes": 5,
       "sourceUrl": "https://digiato.com/",
-      "tags": [
-        "هوش مصنوعی",
-        "RAG",
-        "پردازش زبان فارسی"
-      ],
+      "tags": ["هوش مصنوعی", "RAG", "پردازش زبان فارسی"],
       "featured": false,
       "language": "fa"
     },
@@ -580,11 +506,7 @@
       "jalaliDate": "۲۳ آذر ۱۴۰۵",
       "readTimeMinutes": 4,
       "sourceUrl": "https://www.zoomit.ir/",
-      "tags": [
-        "SSD",
-        "NVMe",
-        "سخت‌افزار"
-      ],
+      "tags": ["SSD", "NVMe", "سخت‌افزار"],
       "featured": false,
       "language": "fa"
     },
@@ -610,11 +532,7 @@
       "jalaliDate": "۲۳ آذر ۱۴۰۵",
       "readTimeMinutes": 4,
       "sourceUrl": "https://techrato.com/",
-      "tags": [
-        "لینوکس",
-        "برنامه‌نویسی",
-        "متن‌باز"
-      ],
+      "tags": ["لینوکس", "برنامه‌نویسی", "متن‌باز"],
       "featured": false,
       "language": "fa"
     }

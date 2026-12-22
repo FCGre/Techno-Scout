@@ -1,749 +1,976 @@
 """
-دیده‌بان فناوری (DidebanTech) - اپلیکیشن دسکتاپ خبرخوان حوزه کامپیوتر، آی‌تی، هوش مصنوعی و برنامه‌نویسی
-ساخته‌شده با Python و PyQt6 | رابط کاربری کاملاً فارسی (RTL) با انیمیشن‌های روان
+دیده‌بان فناوری (DidebanTech) — اپلیکیشن دسکتاپ خبرخوان فارسی
+معماری: بک‌اند محلی Python + رابط کاربری WinUI 3 / Fluent 2 در پنجره بومی Edge WebView2 (pywebview)
+
+این برنامه دقیقاً همان رابط کاربری پیش‌نمایش وب (WinUI 3، فونت‌های لاله‌زار و وزیرمتن،
+منوی ناوبری جمع‌شونده، لوگوی واقعی ۱۱ رسانه فارسی، اسکرول بی‌نهایت و مطالعه تمام‌صفحه مقاله)
+را بدون نیاز به Node.js در یک فایل اجرایی مستقل ویندوز (EXE) اجرا می‌کند.
 """
 
 from __future__ import annotations
 
-import csv
+import concurrent.futures
+import hashlib
 import html
+import ipaddress
 import json
+import mimetypes
 import os
 import re
+import socket
+import ssl
 import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import webbrowser
-from datetime import datetime
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-import feedparser
-from PyQt6.QtCore import (
-    QEasingCurve,
-    QPropertyAnimation,
-    QSize,
-    Qt,
-    QThread,
-    pyqtSignal,
-)
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon
-from PyQt6.QtWidgets import (
-    QApplication,
-    QDialog,
-    QFileDialog,
-    QFrame,
-    QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMainWindow,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+# وابستگی‌های اختیاری (در فایل EXE توسط PyInstaller بسته‌بندی می‌شوند)
+try:
+    import feedparser  # type: ignore
+except ImportError:
+    feedparser = None
+
+try:
+    import certifi  # type: ignore
+except ImportError:
+    certifi = None
+
+try:
+    import webview  # type: ignore
+except ImportError:
+    webview = None
 
 
+# ---------------------------------------------------------------------------
+# مسیرهای منابع (پشتیبانی از حالت سورس و فایل EXE ساخته‌شده با PyInstaller)
+# ---------------------------------------------------------------------------
 def resource_path(relative_path: str) -> Path:
-    """Resolve bundled resources reliably in both source mode and PyInstaller EXE."""
-    base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    return base_dir / relative_path
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / relative_path
 
 
-def user_data_path(filename: str) -> Path:
-    """Keep writable data beside the executable or in the user's app folder."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / filename
-    return Path(__file__).resolve().parent / filename
-
-
-def strip_html(raw: str) -> str:
-    clean = re.sub(r"<[^>]+>", " ", raw or "")
-    clean = html.unescape(clean)
-    return re.sub(r"\s+", " ", clean).strip()
-
-
-ALLOWED_RSS_SOURCES = [
-    ("زومیت", "zoomit", "hardware", "سخت‌افزار", "https://www.zoomit.ir/feed/"),
-    ("دیجیاتو", "digiato", "ai", "هوش مصنوعی", "https://digiato.com/feed"),
-    ("کوئرا بلاگ", "quera", "programming", "برنامه‌نویسی", "https://quera.org/blog/feed/"),
-    ("آی‌تی‌رسان", "itresan", "hardware", "سخت‌افزار", "https://itresan.com/feed/"),
-    ("ترنجی", "toranji", "hardware", "سخت‌افزار", "https://toranji.ir/feed/"),
-    ("سخت‌افزارمگ", "sakhtafzarmag", "hardware", "سخت‌افزار", "https://www.sakhtafzarmag.com/feed"),
-    ("گجت‌نیوز", "gadgetnews", "ai", "هوش مصنوعی", "https://gadgetnews.net/feed/"),
-    ("پیوست", "peivast", "cloud", "ابری و آی‌تی", "https://peivast.com/feed/"),
-    ("آی‌تی‌ایران", "itiran", "cloud", "ابری و آی‌تی", "https://www.itiran.com/feed/"),
-    ("زوم‌تک", "zoomtech", "programming", "برنامه‌نویسی", "https://zoomtech.org/feed/"),
-    ("تک‌را", "techrato", "cybersecurity", "امنیت سایبری", "https://techrato.com/feed/"),
-]
-
-
-def detect_persian_category(text: str, fallback_id: str, fallback_label: str):
-    t = text.lower()
-    if any(k in t for k in ("هوش مصنوعی", "مدل زبانی", "چت‌جی‌پی‌تی", "chatgpt", "gemini", "openai", "کلاد", "یادگیری ماشین", "ai", "llm")):
-        return "ai", "هوش مصنوعی"
-    if any(k in t for k in ("برنامه‌نویسی", "برنامه نویسی", "پایتون", "جاوااسکریپت", "python", "rust", "react", "گیت‌هاب", "کدنویسی", "توسعه‌دهنده", "نرم‌افزار", "الگوریتم")):
-        return "programming", "برنامه‌نویسی"
-    if any(k in t for k in ("امنیت", "هک", "آسیب‌پذیری", "باج‌افزار", "فیشینگ", "رمزنگاری", "حریم خصوصی", "سایبری", "passkey")):
-        return "cybersecurity", "امنیت سایبری"
-    if any(k in t for k in ("ابری", "کلود", "سرور", "شبکه", "دواپس", "اینترنت", "وای‌فای", "استارتاپ", "اپراتور", "cloud", "linux")):
-        return "cloud", "ابری و آی‌تی"
-    if any(k in t for k in ("پردازنده", "گرافیک", "تراشه", "اینتل", "انویدیا", "مادربرد", "رم", "حافظه", "ssd", "cpu", "gpu", "npu", "لپ‌تاپ")):
-        return "hardware", "سخت‌افزار"
-    return fallback_id, fallback_label
-
-LIGHT_QSS = """
-QMainWindow, QWidget#rootCanvas {
-    background-color: #F8FAFC;
-    color: #0F172A;
-}
-QFrame#headerBar {
-    background-color: #FFFFFF;
-    border-bottom: 1px solid #E2E8F0;
-}
-QFrame#newsCard {
-    background-color: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-radius: 14px;
-}
-QFrame#newsCard:hover {
-    border: 1px solid #93C5FD;
-    background-color: #FFFFFF;
-}
-QLineEdit#searchInput {
-    background-color: #F1F5F9;
-    border: 1px solid #CBD5E1;
-    border-radius: 10px;
-    padding: 8px 14px;
-    color: #0F172A;
-    font-size: 13px;
-}
-QLineEdit#searchInput:focus {
-    border: 1px solid #1D4ED8;
-    background-color: #FFFFFF;
-}
-QPushButton#primaryBtn {
-    background-color: #1D4ED8;
-    color: #FFFFFF;
-    border: none;
-    border-radius: 10px;
-    padding: 9px 18px;
-    font-weight: 600;
-    font-size: 13px;
-}
-QPushButton#primaryBtn:hover {
-    background-color: #1E40AF;
-}
-QPushButton#secondaryBtn {
-    background-color: #FFFFFF;
-    color: #1E293B;
-    border: 1px solid #CBD5E1;
-    border-radius: 10px;
-    padding: 8px 14px;
-    font-size: 13px;
-}
-QPushButton#secondaryBtn:hover {
-    background-color: #F1F5F9;
-}
-QPushButton#catTab {
-    background-color: transparent;
-    color: #475569;
-    border: none;
-    border-radius: 9px;
-    padding: 7px 14px;
-    font-size: 13px;
-    font-weight: 500;
-}
-QPushButton#catTab[active="true"] {
-    background-color: #EFF6FF;
-    color: #1D4ED8;
-    font-weight: 700;
-}
-QLabel#mutedMeta {
-    color: #64748B;
-    font-size: 12px;
-}
-QLabel#cardTitle {
-    color: #0F172A;
-    font-size: 16px;
-    font-weight: 700;
-}
-QLabel#cardSummary {
-    color: #334155;
-    font-size: 13px;
-}
-"""
-
-DARK_QSS = """
-QMainWindow, QWidget#rootCanvas {
-    background-color: #090E17;
-    color: #F1F5F9;
-}
-QFrame#headerBar {
-    background-color: #0F172A;
-    border-bottom: 1px solid #1E293B;
-}
-QFrame#newsCard {
-    background-color: #0F172A;
-    border: 1px solid #1E293B;
-    border-radius: 14px;
-}
-QFrame#newsCard:hover {
-    border: 1px solid #3B82F6;
-}
-QLineEdit#searchInput {
-    background-color: #1E293B;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    padding: 8px 14px;
-    color: #F1F5F9;
-    font-size: 13px;
-}
-QLineEdit#searchInput:focus {
-    border: 1px solid #3B82F6;
-}
-QPushButton#primaryBtn {
-    background-color: #2563EB;
-    color: #FFFFFF;
-    border: none;
-    border-radius: 10px;
-    padding: 9px 18px;
-    font-weight: 600;
-    font-size: 13px;
-}
-QPushButton#primaryBtn:hover {
-    background-color: #1D4ED8;
-}
-QPushButton#secondaryBtn {
-    background-color: #0F172A;
-    color: #E2E8F0;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    padding: 8px 14px;
-    font-size: 13px;
-}
-QPushButton#secondaryBtn:hover {
-    background-color: #1E293B;
-}
-QPushButton#catTab {
-    background-color: transparent;
-    color: #94A3B8;
-    border: none;
-    border-radius: 9px;
-    padding: 7px 14px;
-    font-size: 13px;
-    font-weight: 500;
-}
-QPushButton#catTab[active="true"] {
-    background-color: #1E3A8A;
-    color: #DBEAFE;
-    font-weight: 700;
-}
-QLabel#mutedMeta {
-    color: #94A3B8;
-    font-size: 12px;
-}
-QLabel#cardTitle {
-    color: #F8FAFC;
-    font-size: 16px;
-    font-weight: 700;
-}
-QLabel#cardSummary {
-    color: #CBD5E1;
-    font-size: 13px;
-}
-"""
-
-
-class FeedRefreshWorker(QThread):
-    """Background thread for non-blocking RSS synchronization."""
-
-    finished_signal = pyqtSignal(list, int)
-
-    def run(self) -> None:
-        fetched: List[Dict[str, Any]] = []
-        succeeded = 0
-        for source_name, source_id, cat_id, cat_label, url in ALLOWED_RSS_SOURCES:
-            try:
-                parsed = feedparser.parse(url)
-                if not parsed.entries:
-                    continue
-                succeeded += 1
-                for entry in parsed.entries[:5]:
-                    title = strip_html(entry.get("title", ""))
-                    if not title or not re.search(r"[\u0600-\u06FF]", title):
-                        continue
-                    summary = strip_html(entry.get("summary", entry.get("description", "")))[:280]
-                    detected_id, detected_label = detect_persian_category(f"{title} {summary}", cat_id, cat_label)
-                    link = entry.get("link", url)
-                    if not link.startswith(("https://", "http://")):
-                        link = url
-                    fetched.append(
-                        {
-                            "id": f"{source_id}-{abs(hash(link))}",
-                            "title": title,
-                            "subtitle": f"منتشرشده در وب‌سایت {source_name}",
-                            "summary": summary or "برای مطالعه متن کامل خبر روی دکمه مشاهده منبع کلیک کنید.",
-                            "content": [summary or "این خبر به‌صورت زنده از فید RSS فارسی دریافت شده است."],
-                            "keyTakeaways": [f"منبع اصلی: {source_name}"],
-                            "category": detected_id,
-                            "categoryLabel": detected_label,
-                            "source": source_name,
-                            "author": source_name,
-                            "publishedAt": datetime.utcnow().isoformat() + "Z",
-                            "jalaliDate": "همگام‌سازی زنده",
-                            "readTimeMinutes": 3,
-                            "sourceUrl": link,
-                            "tags": [cat_label, source_name],
-                            "isLive": True,
-                        }
-                    )
-            except Exception:
-                continue
-        self.finished_signal.emit(fetched, succeeded)
-
-
-class ArticleReaderDialog(QDialog):
-    """Clean RTL editorial article reader with font zoom and external link."""
-
-    def __init__(self, article: Dict[str, Any], is_dark: bool, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.article = article
-        self.font_size = 14
-        self.setWindowTitle(article.get("title", "مطالعه خبر"))
-        self.setMinimumSize(680, 560)
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-
-        bg = "#0F172A" if is_dark else "#FFFFFF"
-        fg = "#F1F5F9" if is_dark else "#0F172A"
-        muted = "#94A3B8" if is_dark else "#64748B"
-        border = "#1E293B" if is_dark else "#E2E8F0"
-        self.setStyleSheet(f"QDialog {{ background-color: {bg}; color: {fg}; }}")
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 24)
-        root.setSpacing(14)
-
-        meta = QLabel(
-            f"{article.get('categoryLabel', '')}  ·  {article.get('source', '')}  ·  "
-            f"{article.get('jalaliDate', '')}  ·  {article.get('readTimeMinutes', 3)} دقیقه مطالعه"
-        )
-        meta.setStyleSheet(f"color: {muted}; font-size: 12px;")
-        root.addWidget(meta)
-
-        title = QLabel(article.get("title", ""))
-        title.setWordWrap(True)
-        title.setStyleSheet(f"color: {fg}; font-size: 20px; font-weight: 800;")
-        root.addWidget(title)
-
-        sep = QFrame()
-        sep.setFixedHeight(1)
-        sep.setStyleSheet(f"background-color: {border};")
-        root.addWidget(sep)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        body_wrap = QWidget()
-        body_layout = QVBoxLayout(body_wrap)
-        body_layout.setContentsMargins(0, 8, 0, 8)
-        body_layout.setSpacing(14)
-
-        paragraphs = article.get("content") or [article.get("summary", "")]
-        self.body_labels: List[QLabel] = []
-        for para in paragraphs:
-            lbl = QLabel(para)
-            lbl.setWordWrap(True)
-            lbl.setStyleSheet(f"color: {fg}; font-size: {self.font_size}px; line-height: 1.9;")
-            self.body_labels.append(lbl)
-            body_layout.addWidget(lbl)
-
-        takeaways = article.get("keyTakeaways") or []
-        if takeaways:
-            t_head = QLabel("نکات کلیدی:")
-            t_head.setStyleSheet(f"color: {fg}; font-size: 14px; font-weight: 700; margin-top: 8px;")
-            body_layout.addWidget(t_head)
-            for item in takeaways:
-                t_lbl = QLabel(f"•  {item}")
-                t_lbl.setWordWrap(True)
-                t_lbl.setStyleSheet(f"color: {muted}; font-size: 13px;")
-                body_layout.addWidget(t_lbl)
-
-        body_layout.addStretch()
-        scroll.setWidget(body_wrap)
-        root.addWidget(scroll, 1)
-
-        actions = QHBoxLayout()
-        zoom_out = QPushButton("کوچک‌تر (-A)")
-        zoom_out.setObjectName("secondaryBtn")
-        zoom_out.clicked.connect(lambda: self._change_font(-1))
-
-        zoom_in = QPushButton("بزرگ‌تر (+A)")
-        zoom_in.setObjectName("secondaryBtn")
-        zoom_in.clicked.connect(lambda: self._change_font(1))
-
-        open_src = QPushButton("مشاهده منبع اصلی")
-        open_src.setObjectName("primaryBtn")
-        open_src.clicked.connect(self._open_source)
-
-        close_btn = QPushButton("بستن")
-        close_btn.setObjectName("secondaryBtn")
-        close_btn.clicked.connect(self.accept)
-
-        actions.addWidget(open_src)
-        actions.addWidget(zoom_in)
-        actions.addWidget(zoom_out)
-        actions.addStretch()
-        actions.addWidget(close_btn)
-        root.addLayout(actions)
-
-    def _change_font(self, delta: int) -> None:
-        self.font_size = max(12, min(20, self.font_size + delta))
-        for lbl in self.body_labels:
-            lbl.setStyleSheet(f"font-size: {self.font_size}px; line-height: 1.9;")
-
-    def _open_source(self) -> None:
-        url = self.article.get("sourceUrl", "")
-        if url.startswith(("https://", "http://")):
-            webbrowser.open(url)
-
-
-class NewsCardWidget(QFrame):
-    """Animated editorial card widget."""
-
-    clicked = pyqtSignal(dict)
-    bookmark_toggled = pyqtSignal(str)
-
-    def __init__(self, article: Dict[str, Any], bookmarked: bool, delay_index: int = 0) -> None:
-        super().__init__()
-        self.article = article
-        self.setObjectName("newsCard")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(10)
-
-        top = QHBoxLayout()
-        meta = QLabel(
-            f"{article.get('categoryLabel', '')}  ·  {article.get('source', '')}  ·  "
-            f"{article.get('jalaliDate', '')}  ·  {article.get('readTimeMinutes', 3)} دقیقه"
-        )
-        meta.setObjectName("mutedMeta")
-        top.addWidget(meta)
-        top.addStretch()
-
-        bm_btn = QPushButton("نشان‌شده" if bookmarked else "نشان کردن")
-        bm_btn.setObjectName("secondaryBtn")
-        bm_btn.setFixedHeight(30)
-        bm_btn.clicked.connect(lambda: self.bookmark_toggled.emit(article["id"]))
-        top.addWidget(bm_btn)
-        layout.addLayout(top)
-
-        title = QLabel(article.get("title", ""))
-        title.setObjectName("cardTitle")
-        title.setWordWrap(True)
-        layout.addWidget(title)
-
-        summary = QLabel(article.get("summary", ""))
-        summary.setObjectName("cardSummary")
-        summary.setWordWrap(True)
-        layout.addWidget(summary)
-
-        # Smooth fade-in animation using QGraphicsOpacityEffect
-        self._effect = QGraphicsOpacityEffect(self)
-        self.setGraphicsEffect(self._effect)
-        self._anim = QPropertyAnimation(self._effect, b"opacity", self)
-        self._anim.setDuration(min(480, 220 + delay_index * 35))
-        self._anim.setStartValue(0.0)
-        self._anim.setEndValue(1.0)
-        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim.start()
-
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(self.article)
-        super().mousePressEvent(event)
-
-
-class DidebanTechApp(QMainWindow):
-    """Main Persian News Feed Desktop Window."""
-
-    CATEGORIES = [
-        ("all", "همه اخبار"),
-        ("ai", "هوش مصنوعی"),
-        ("programming", "برنامه‌نویسی"),
-        ("hardware", "سخت‌افزار"),
-        ("cybersecurity", "امنیت سایبری"),
-        ("cloud", "ابری و دواپس"),
-        ("saved", "نشان‌شده‌ها"),
+def find_web_dist_dir() -> Path:
+    candidates = [
+        resource_path("dist_web"),
+        Path(__file__).resolve().parent / "dist_web",
+        Path(__file__).resolve().parent.parent / "dist",
     ]
+    for path in candidates:
+        if (path / "index.html").is_file():
+            return path
+    return candidates[0]
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.setWindowTitle("دیده‌بان فناوری — خبرخوان هوش مصنوعی و برنامه‌نویسی")
-        self.resize(1180, 780)
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
-        self.is_dark = False
-        self.active_category = "all"
-        self.search_query = ""
-        self.articles: List[Dict[str, Any]] = []
-        self.bookmarks: set[str] = set()
-        self.worker: Optional[FeedRefreshWorker] = None
-        self.cat_buttons: Dict[str, QPushButton] = {}
+def find_data_file() -> Path:
+    candidates = [
+        resource_path("news_data.json"),
+        Path(__file__).resolve().parent / "news_data.json",
+        Path(__file__).resolve().parent.parent / "data" / "news_data.json",
+        Path(__file__).resolve().parent / "DidebanTech_Data.json",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[0]
 
-        self._load_data()
-        self._build_ui()
-        self._apply_theme()
-        self._render_articles()
 
-    def _load_data(self) -> None:
-        saved_file = user_data_path("news_data.json")
-        bundled_file = resource_path("news_data.json")
-        data_file = saved_file if saved_file.exists() else bundled_file
-        if data_file.exists():
-            try:
-                raw = json.loads(data_file.read_text(encoding="utf-8"))
-                self.articles = raw.get("articles", [])
-                self.bookmarks = set(raw.get("bookmarks", []))
-            except Exception:
-                self.articles = []
+# ---------------------------------------------------------------------------
+# ثابت‌ها و تنظیمات دسته‌بندی فارسی
+# ---------------------------------------------------------------------------
+PERSIAN_REGEX = re.compile(r"[\u0600-\u06FF]")
+VALID_CATEGORIES: Set[str] = {"all", "ai", "programming", "hardware", "cybersecurity", "cloud"}
+CATEGORY_LABELS: Dict[str, str] = {
+    "ai": "هوش مصنوعی",
+    "programming": "برنامه‌نویسی",
+    "hardware": "سخت‌افزار",
+    "cybersecurity": "امنیت سایبری",
+    "cloud": "ابری و آی‌تی",
+}
 
-    def _save_data(self) -> None:
-        payload = {
-            "appName": "دیده‌بان فناوری",
-            "version": "1.0.0",
-            "updatedAt": datetime.utcnow().isoformat() + "Z",
-            "bookmarks": sorted(self.bookmarks),
-            "articles": self.articles,
-        }
+BAD_IMAGE_URL_REGEX = re.compile(
+    r"s\.w\.org/images/core/emoji|/emoji/|wp-smiley|wp-includes/images|gravatar|"
+    r"pixel|tracker|1x1|feedburner|doubleclick|adsense|favicon|apple-touch-icon|"
+    r"/icons?/|badge|sprite|placeholder|blank\.gif|data:image",
+    re.IGNORECASE,
+)
+
+NOISE_LINE_REGEX = re.compile(
+    r"^(اشتراک|کپی لینک|نظرات|دیدگاه|تبلیغات|منبع:|برچسب‌ها|برچسب|این مطلب|"
+    r"ارسال دیدگاه|ثبت دیدگاه|کانال تلگرام|اینستاگرام|آپارات|بیشتر بخوانید|"
+    r"مطالب مرتبط|ادامه مطلب|تمام حقوق)",
+    re.IGNORECASE,
+)
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+)
+
+PERSIAN_MONTHS = [
+    "",
+    "فروردین",
+    "اردیبهشت",
+    "خرداد",
+    "تیر",
+    "مرداد",
+    "شهریور",
+    "مهر",
+    "آبان",
+    "آذر",
+    "دی",
+    "بهمن",
+    "اسفند",
+]
+PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    if certifi is not None:
         try:
-            user_data_path("news_data.json").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            return ssl.create_default_context(cafile=certifi.where())
         except Exception:
             pass
+    return ssl.create_default_context()
 
-    def _build_ui(self) -> None:
-        root = QWidget()
-        root.setObjectName("rootCanvas")
-        self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
 
-        # Header
-        header = QFrame()
-        header.setObjectName("headerBar")
-        h_layout = QHBoxLayout(header)
-        h_layout.setContentsMargins(28, 16, 28, 16)
-        h_layout.setSpacing(14)
+SSL_CONTEXT = build_ssl_context()
 
-        brand = QLabel("دیده‌بان فناوری")
-        brand.setStyleSheet("font-size: 20px; font-weight: 800;")
-        h_layout.addWidget(brand)
 
-        self.search_input = QLineEdit()
-        self.search_input.setObjectName("searchInput")
-        self.search_input.setPlaceholderText("جست‌وجو در اخبار هوش مصنوعی، پایتون، سخت‌افزار و امنیت...")
-        self.search_input.textChanged.connect(self._on_search)
-        h_layout.addWidget(self.search_input, 1)
+def to_persian_digits(value: Any) -> str:
+    return str(value).translate(PERSIAN_DIGITS)
 
-        self.refresh_btn = QPushButton("همگام‌سازی RSS")
-        self.refresh_btn.setObjectName("primaryBtn")
-        self.refresh_btn.clicked.connect(self._refresh_feeds)
-        h_layout.addWidget(self.refresh_btn)
 
-        export_btn = QPushButton("خروجی CSV")
-        export_btn.setObjectName("secondaryBtn")
-        export_btn.clicked.connect(self._export_csv)
-        h_layout.addWidget(export_btn)
+def gregorian_to_jalali(gy: int, gm: int, gd: int) -> Tuple[int, int, int]:
+    g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    gy2 = gy + 1 if gm > 2 else gy
+    days = 355666 + (365 * gy) + ((gy2 + 3) // 4) - ((gy2 + 99) // 100) + ((gy2 + 399) // 400) + gd + g_d_m[gm - 1]
+    jy = -1595 + (33 * (days // 12053))
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        jm = 1 + (days // 31)
+        jd = 1 + (days % 31)
+    else:
+        jm = 7 + ((days - 186) // 30)
+        jd = 1 + ((days - 186) % 30)
+    return jy, jm, jd
 
-        self.theme_btn = QPushButton("حالت تیره")
-        self.theme_btn.setObjectName("secondaryBtn")
-        self.theme_btn.clicked.connect(self._toggle_theme)
-        h_layout.addWidget(self.theme_btn)
 
-        outer.addWidget(header)
+def format_date_fa(iso_date: str) -> str:
+    try:
+        cleaned = iso_date.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(cleaned)
+        jy, jm, jd = gregorian_to_jalali(dt.year, dt.month, dt.day)
+        return f"{to_persian_digits(jd)} {PERSIAN_MONTHS[jm]} {to_persian_digits(jy)}"
+    except Exception:
+        return "تازه"
 
-        # Category Filter Bar
-        filter_bar = QHBoxLayout()
-        filter_bar.setContentsMargins(28, 14, 28, 10)
-        filter_bar.setSpacing(6)
-        for cat_id, label in self.CATEGORIES:
-            btn = QPushButton(label)
-            btn.setObjectName("catTab")
-            btn.setProperty("active", cat_id == self.active_category)
-            btn.clicked.connect(lambda _checked=False, cid=cat_id: self._select_category(cid))
-            self.cat_buttons[cat_id] = btn
-            filter_bar.addWidget(btn)
-        filter_bar.addStretch()
 
-        self.count_label = QLabel("")
-        self.count_label.setObjectName("mutedMeta")
-        filter_bar.addWidget(self.count_label)
-        outer.addLayout(filter_bar)
+def strip_html_tags(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    text = re.sub(r"<[^>]*>", " ", raw)
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
 
-        # Scrollable Feed Container
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.feed_container = QWidget()
-        self.feed_container.setObjectName("rootCanvas")
-        self.feed_layout = QVBoxLayout(self.feed_container)
-        self.feed_layout.setContentsMargins(28, 8, 28, 28)
-        self.feed_layout.setSpacing(14)
-        scroll.setWidget(self.feed_container)
-        outer.addWidget(scroll, 1)
 
-    def _apply_theme(self) -> None:
-        self.setStyleSheet(DARK_QSS if self.is_dark else LIGHT_QSS)
-        self.theme_btn.setText("حالت روشن" if self.is_dark else "حالت تیره")
+def sanitize_safe_url(raw_url: Optional[str], fallback: str = "") -> str:
+    if not raw_url:
+        return fallback
+    try:
+        parsed = urllib.parse.urlparse(raw_url.strip())
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return urllib.parse.urlunparse(parsed)
+    except Exception:
+        return fallback
+    return fallback
 
-    def _toggle_theme(self) -> None:
-        self.is_dark = not self.is_dark
-        self._apply_theme()
 
-    def _select_category(self, cat_id: str) -> None:
-        self.active_category = cat_id
-        for cid, btn in self.cat_buttons.items():
-            btn.setProperty("active", cid == cat_id)
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
-        self._render_articles()
+def is_usable_article_image_url(raw_url: Optional[str]) -> Optional[str]:
+    if not raw_url:
+        return None
+    trimmed = raw_url.strip()
+    if trimmed.startswith("http://"):
+        trimmed = "https://" + trimmed[7:]
+    safe = sanitize_safe_url(trimmed, "")
+    if not safe:
+        return None
+    if BAD_IMAGE_URL_REGEX.search(safe):
+        return None
+    if re.search(r"\.svg(\?|$)", safe, re.IGNORECASE):
+        return None
+    return safe
 
-    def _on_search(self, text: str) -> None:
-        self.search_query = text.strip().lower()
-        self._render_articles()
 
-    def _toggle_bookmark(self, article_id: str) -> None:
-        if article_id in self.bookmarks:
-            self.bookmarks.remove(article_id)
-        else:
-            self.bookmarks.add(article_id)
-        self._save_data()
-        self._render_articles()
+def detect_persian_category(text: str, fallback: str) -> str:
+    t = text.lower()
+    if re.search(r"هوش مصنوعی|مدل زبانی|یادگیری ماشین|چت‌جی‌پی‌تی|چت جی پی تی|اپن‌ای‌آی|جمینای|کلاد|دیپ‌سیک|chatgpt|gemini|openai|claude|llm|\bai\b", t):
+        return "ai"
+    if re.search(r"برنامه‌نویسی|برنامه نویسی|کدنویسی|پایتون|جاوااسکریپت|تایپ‌اسکریپت|لاراول|ری‌اکت|الگوریتم|مهندسی نرم‌افزار|python|rust|javascript|typescript|react|github|developer", t):
+        return "programming"
+    if re.search(r"امنیت|هک|هکر|آسیب‌پذیری|باج‌افزار|فیشینگ|حریم خصوصی|رمزنگاری|سایبری|بدافزار|passkey|firewall", t):
+        return "cybersecurity"
+    if re.search(r"رایانش ابری|سرور|شبکه|اینترنت|وای‌فای|استارتاپ|اپراتور|فیبر نوری|لینوکس|داکر|کلود|فناوری اطلاعات|cloud|linux|devops|wi-fi|5g", t):
+        return "cloud"
+    if re.search(r"پردازنده|تراشه|کارت گرافیک|مادربرد|حافظه رم|اس‌اس‌دی|لپ‌تاپ|نمایشگر|مانیتور|موبایل|گوشی|سامسونگ|اپل|اینتل|انویدیا|cpu|gpu|ssd|nvme|amd|intel|nvidia", t):
+        return "hardware"
+    return fallback if fallback in CATEGORY_LABELS else "cloud"
 
-    def _open_article(self, article: Dict[str, Any]) -> None:
-        dlg = ArticleReaderDialog(article, self.is_dark, self)
-        dlg.exec()
 
-    def _filtered_articles(self) -> List[Dict[str, Any]]:
-        items = self.articles
-        if self.active_category == "saved":
-            items = [a for a in items if a.get("id") in self.bookmarks]
-        elif self.active_category != "all":
-            items = [a for a in items if a.get("category") == self.active_category]
-        if self.search_query:
-            items = [
-                a
-                for a in items
-                if self.search_query in a.get("title", "").lower()
-                or self.search_query in a.get("summary", "").lower()
-                or self.search_query in a.get("source", "").lower()
-            ]
-        return items
+def get_allowed_hosts(dataset: Dict[str, Any]) -> Set[str]:
+    hosts: Set[str] = set()
+    for src in dataset.get("feedSources", []):
+        for key in ("website", "url"):
+            try:
+                host = urllib.parse.urlparse(src.get(key, "")).hostname
+                if host:
+                    hosts.add(host.lower().removeprefix("www."))
+            except Exception:
+                continue
+    return hosts
 
-    def _render_articles(self) -> None:
-        while self.feed_layout.count():
-            child = self.feed_layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
 
-        items = self._filtered_articles()
-        self.count_label.setText(f"{len(items)} خبر")
+def is_allowed_article_url(raw_url: str, allowed_hosts: Set[str]) -> Optional[str]:
+    try:
+        parsed = urllib.parse.urlparse(raw_url.strip())
+        if parsed.scheme not in ("http", "https"):
+            return None
+        if parsed.username or parsed.password:
+            return None
+        host = (parsed.hostname or "").lower().removeprefix("www.")
+        if not host or host == "localhost" or host.endswith(".local"):
+            return None
+        try:
+            ipaddress.ip_address(host)
+            return None
+        except ValueError:
+            pass
+        for allowed in allowed_hosts:
+            if host == allowed or host.endswith("." + allowed):
+                return urllib.parse.urlunparse(parsed)
+    except Exception:
+        return None
+    return None
 
-        if not items:
-            empty = QLabel("خبری با این فیلتر پیدا نشد.")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setObjectName("mutedMeta")
-            empty.setContentsMargins(0, 60, 0, 60)
-            self.feed_layout.addWidget(empty)
-            self.feed_layout.addStretch()
-            return
 
-        for idx, article in enumerate(items):
-            card = NewsCardWidget(article, article.get("id") in self.bookmarks, idx)
-            card.clicked.connect(self._open_article)
-            card.bookmark_toggled.connect(self._toggle_bookmark)
-            self.feed_layout.addWidget(card)
-        self.feed_layout.addStretch()
+def http_get_text(url: str, timeout: float = 7.5, max_bytes: int = 1_800_000) -> Tuple[str, str, str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.5",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout, context=SSL_CONTEXT) as resp:
+        final_url = resp.geturl()
+        content_type = resp.headers.get("Content-Type", "")
+        raw = resp.read(max_bytes)
+        charset = "utf-8"
+        m = re.search(r"charset=([\w\-]+)", content_type, re.IGNORECASE)
+        if m:
+            charset = m.group(1)
+        try:
+            text = raw.decode(charset, errors="replace")
+        except LookupError:
+            text = raw.decode("utf-8", errors="replace")
+        return text, final_url, content_type
 
-    def _refresh_feeds(self) -> None:
-        if self.worker and self.worker.isRunning():
-            return
-        self.refresh_btn.setEnabled(False)
-        self.refresh_btn.setText("در حال دریافت...")
-        self.worker = FeedRefreshWorker()
-        self.worker.finished_signal.connect(self._on_refresh_done)
-        self.worker.start()
 
-    def _on_refresh_done(self, fetched: List[Dict[str, Any]], succeeded: int) -> None:
-        self.refresh_btn.setEnabled(True)
-        self.refresh_btn.setText("همگام‌سازی RSS")
-        existing_titles = {a.get("title") for a in self.articles}
-        new_items = [a for a in fetched if a.get("title") not in existing_titles]
-        if new_items:
-            self.articles = new_items + self.articles
-            self._save_data()
-            self._render_articles()
-        QMessageBox.information(
-            self,
-            "همگام‌سازی انجام شد",
-            f"تعداد {len(new_items)} خبر جدید از {succeeded} منبع زنده دریافت و ذخیره شد.",
+def extract_image_from_html_snippet(raw_html: str) -> Optional[str]:
+    if not raw_html:
+        return None
+    for tag_match in re.finditer(r"<img\b[^>]*>", raw_html, re.IGNORECASE):
+        tag = tag_match.group(0)
+        if re.search(r'wp-smiley|class=["\'][^"\']*emoji|width=["\'](?:[1-9]|[1-6]\d|72)["\']', tag, re.IGNORECASE):
+            continue
+        src_match = (
+            re.search(r'\bdata-lazy-src=["\'](https?://[^"\']+)["\']', tag, re.IGNORECASE)
+            or re.search(r'\bdata-src=["\'](https?://[^"\']+)["\']', tag, re.IGNORECASE)
+            or re.search(r'\bsrc=["\'](https?://[^"\']+)["\']', tag, re.IGNORECASE)
         )
+        if src_match:
+            usable = is_usable_article_image_url(src_match.group(1))
+            if usable:
+                return usable
+    return None
 
-    def _export_csv(self) -> None:
-        target, _ = QFileDialog.getSaveFileName(
-            self,
-            "ذخیره فایل CSV اخبار",
-            "DidebanTech_Data.csv",
-            "CSV Files (*.csv)",
-        )
-        if not target:
-            return
-        with open(target, "w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(["عنوان", "دسته‌بندی", "منبع", "نویسنده", "تاریخ", "زمان مطالعه (دقیقه)", "لینک"])
-            for a in self._filtered_articles():
-                writer.writerow(
-                    [
-                        a.get("title", ""),
-                        a.get("categoryLabel", ""),
-                        a.get("source", ""),
-                        a.get("author", ""),
-                        a.get("jalaliDate", ""),
-                        a.get("readTimeMinutes", 3),
-                        a.get("sourceUrl", ""),
-                    ]
+
+def extract_og_image(html_text: str) -> Optional[str]:
+    head = html_text[:65000]
+    match = (
+        re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']', head, re.IGNORECASE)
+        or re.search(r'<meta[^>]+content=["\'](https?://[^"\']+)["\'][^>]+property=["\']og:image["\']', head, re.IGNORECASE)
+        or re.search(r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\'](https?://[^"\']+)["\']', head, re.IGNORECASE)
+        or re.search(r'<meta[^>]+content=["\'](https?://[^"\']+)["\'][^>]+name=["\']twitter:image["\']', head, re.IGNORECASE)
+    )
+    if not match:
+        return None
+    usable = is_usable_article_image_url(match.group(1))
+    if usable and not re.search(r"logo|default-og|site-icon", usable, re.IGNORECASE):
+        return usable
+    return None
+
+
+def extract_structured_article(html_text: str) -> Tuple[List[Dict[str, str]], Optional[str]]:
+    lead_image = extract_og_image(html_text)
+    cleaned = re.sub(r"<!--[\s\S]*?-->", " ", html_text)
+    cleaned = re.sub(
+        r"<(script|style|noscript|svg|iframe|form|nav|footer|aside|button|select|textarea)\b[^>]*>[\s\S]*?</\1>",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+
+    scope = cleaned
+    article_blocks = re.findall(r"<article\b[^>]*>([\s\S]*?)</article>", cleaned, re.IGNORECASE)
+    if article_blocks:
+        article_blocks.sort(key=len, reverse=True)
+        if len(strip_html_tags(article_blocks[0])) > 350:
+            scope = article_blocks[0]
+    else:
+        main_match = re.search(r"<main\b[^>]*>([\s\S]*?)</main>", cleaned, re.IGNORECASE)
+        if main_match and len(strip_html_tags(main_match.group(1))) > 350:
+            scope = main_match.group(1)
+
+    seen: Set[str] = set()
+    blocks: List[Dict[str, str]] = []
+    for m in re.finditer(r"<(h2|h3|blockquote|p)\b[^>]*>([\s\S]*?)</\1>", scope, re.IGNORECASE):
+        tag = m.group(1).lower()
+        text = strip_html_tags(m.group(2))
+        if not text or not PERSIAN_REGEX.search(text):
+            continue
+        if tag == "p":
+            if len(text) < 38 or NOISE_LINE_REGEX.search(text):
+                continue
+        elif tag in ("h2", "h3"):
+            if len(text) < 8 or len(text) > 160 or NOISE_LINE_REGEX.search(text):
+                continue
+        elif tag == "blockquote" and len(text) < 20:
+            continue
+        key = text[:90]
+        if key in seen:
+            continue
+        seen.add(key)
+        blocks.append({"type": tag, "text": text})
+        if len(blocks) >= 60:
+            break
+
+    return blocks, lead_image
+
+
+# ---------------------------------------------------------------------------
+# تجزیه فید RSS / Atom (با feedparser یا تجزیه‌گر استاندارد XML)
+# ---------------------------------------------------------------------------
+def parse_feed_items(source: Dict[str, Any]) -> List[Dict[str, Any]]:
+    raw_xml, _, _ = http_get_text(source["url"], timeout=8.0, max_bytes=2_000_000)
+    entries: List[Dict[str, Any]] = []
+
+    if feedparser is not None:
+        parsed = feedparser.parse(raw_xml)
+        for e in (parsed.entries or [])[:25]:
+            raw_content = ""
+            if getattr(e, "content", None):
+                raw_content = " ".join(c.get("value", "") for c in e.content if isinstance(c, dict))
+            raw_summary = str(e.get("summary", "") or e.get("description", ""))
+            pub_raw = str(e.get("published", "") or e.get("updated", ""))
+            pub_iso = parse_pubdate_iso(pub_raw)
+            img = None
+            for enc in e.get("enclosures", []) or []:
+                if isinstance(enc, dict) and str(enc.get("type", "image/")).startswith("image/"):
+                    img = is_usable_article_image_url(enc.get("href") or enc.get("url"))
+                    if img:
+                        break
+            if not img:
+                for mc in e.get("media_content", []) or []:
+                    if isinstance(mc, dict):
+                        img = is_usable_article_image_url(mc.get("url"))
+                        if img:
+                            break
+            if not img:
+                for mt in e.get("media_thumbnail", []) or []:
+                    if isinstance(mt, dict):
+                        img = is_usable_article_image_url(mt.get("url"))
+                        if img:
+                            break
+            if not img:
+                img = extract_image_from_html_snippet(raw_content + " " + raw_summary)
+
+            entries.append(
+                {
+                    "title": strip_html_tags(str(e.get("title", ""))),
+                    "link": sanitize_safe_url(str(e.get("link", "")), source["website"]),
+                    "summary_html": raw_summary,
+                    "content_html": raw_content or raw_summary,
+                    "author": strip_html_tags(str(e.get("author", ""))),
+                    "published_at": pub_iso,
+                    "image_url": img,
+                }
+            )
+    else:
+        root = ET.fromstring(raw_xml)
+        ns = {
+            "content": "http://purl.org/rss/1.0/modules/content/",
+            "dc": "http://purl.org/dc/elements/1.1/",
+            "media": "http://search.yahoo.com/mrss/",
+            "atom": "http://www.w3.org/2005/Atom",
+        }
+        xml_items = root.findall(".//item")[:25]
+        if xml_items:
+            for item in xml_items:
+                title = strip_html_tags(item.findtext("title", ""))
+                link = sanitize_safe_url(item.findtext("link", ""), source["website"])
+                desc = item.findtext("description", "")
+                encoded = item.findtext("content:encoded", "", ns)
+                author = strip_html_tags(item.findtext("dc:creator", "", ns) or item.findtext("author", ""))
+                pub_iso = parse_pubdate_iso(item.findtext("pubDate", ""))
+                img = None
+                enc = item.find("enclosure")
+                if enc is not None:
+                    img = is_usable_article_image_url(enc.attrib.get("url"))
+                if not img:
+                    for tag_name in ("media:content", "media:thumbnail"):
+                        el = item.find(tag_name, ns)
+                        if el is not None:
+                            img = is_usable_article_image_url(el.attrib.get("url"))
+                            if img:
+                                break
+                if not img:
+                    img = extract_image_from_html_snippet(encoded + " " + desc)
+                entries.append(
+                    {
+                        "title": title,
+                        "link": link,
+                        "summary_html": desc,
+                        "content_html": encoded or desc,
+                        "author": author,
+                        "published_at": pub_iso,
+                        "image_url": img,
+                    }
                 )
-        QMessageBox.information(self, "خروجی ذخیره شد", "فایل CSV با رمزگذاری UTF-8-SIG با موفقیت ذخیره شد.")
+        else:
+            for entry in root.findall(".//atom:entry", ns)[:25]:
+                title = strip_html_tags(entry.findtext("atom:title", "", ns))
+                link_el = entry.find("atom:link", ns)
+                link = sanitize_safe_url(link_el.attrib.get("href", "") if link_el is not None else "", source["website"])
+                summary_el = entry.findtext("atom:summary", "", ns)
+                content_el = entry.findtext("atom:content", "", ns)
+                author_el = entry.find("atom:author/atom:name", ns)
+                author = strip_html_tags(author_el.text if author_el is not None else "")
+                pub_iso = parse_pubdate_iso(
+                    entry.findtext("atom:published", "", ns) or entry.findtext("atom:updated", "", ns)
+                )
+                img = extract_image_from_html_snippet(content_el + " " + summary_el)
+                entries.append(
+                    {
+                        "title": title,
+                        "link": link,
+                        "summary_html": summary_el,
+                        "content_html": content_el or summary_el,
+                        "author": author,
+                        "published_at": pub_iso,
+                        "image_url": img,
+                    }
+                )
+
+    articles: List[Dict[str, Any]] = []
+    for e in entries:
+        title = e["title"]
+        if not title or not PERSIAN_REGEX.search(title):
+            continue
+        raw_summary = strip_html_tags(e["summary_html"] or e["content_html"])
+        summary = (
+            raw_summary[:260]
+            if raw_summary
+            else f"گزارش منتشرشده در وب‌سایت {source['name']}. برای مطالعه کامل کلیک کنید."
+        )
+        full_text = strip_html_tags(e["content_html"] or raw_summary)
+        paragraphs = [
+            p.strip()
+            for p in re.split(r"\s{2,}|\.\s+(?=[\u0600-\u06FF])", full_text)
+            if len(p.strip()) > 40
+        ][:6] or [summary]
+
+        detected_cat = detect_persian_category(f"{title} {summary}", source["category"])
+        safe_link = e["link"]
+        id_hash = hashlib.sha256(safe_link.encode("utf-8")).hexdigest()[:16]
+        pub_iso = e["published_at"]
+
+        articles.append(
+            {
+                "id": f"{source['id']}-{id_hash}",
+                "title": title,
+                "subtitle": f"گزارش منتشرشده در تحریریه {source['name']}",
+                "summary": summary,
+                "content": paragraphs,
+                "keyTakeaways": [
+                    f"منتشرشده در رسانه فارسی «{source['name']}»",
+                    f"دسته‌بندی موضوعی: {CATEGORY_LABELS[detected_cat]}",
+                ],
+                "category": detected_cat,
+                "categoryLabel": CATEGORY_LABELS[detected_cat],
+                "source": source["name"],
+                "sourceId": source["id"],
+                "author": e["author"] or f"تحریریه {source['name']}",
+                "publishedAt": pub_iso,
+                "jalaliDate": format_date_fa(pub_iso),
+                "readTimeMinutes": max(2, min(9, round(len(full_text.split()) / 180) or 3)),
+                "imageUrl": e["image_url"],
+                "sourceUrl": safe_link,
+                "tags": [CATEGORY_LABELS[detected_cat], source["name"]],
+                "featured": False,
+                "isLive": True,
+                "language": "fa",
+            }
+        )
+    return articles
 
 
-def load_persian_font(app: QApplication) -> None:
-    font_file = resource_path("fonts/Vazirmatn-Regular.ttf")
-    if font_file.exists():
-        font_id = QFontDatabase.addApplicationFont(str(font_file))
-        families = QFontDatabase.applicationFontFamilies(font_id)
-        if families:
-            app.setFont(QFont(families[0], 10))
-            return
-    for candidate in ("Vazirmatn", "Segoe UI", "Tahoma", "Noto Naskh Arabic"):
-        if candidate in QFontDatabase.families():
-            app.setFont(QFont(candidate, 10))
-            return
+def parse_pubdate_iso(raw: str) -> str:
+    if not raw:
+        return datetime.now(timezone.utc).isoformat()
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
+    except Exception:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except Exception:
+        return datetime.now(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# لایه داده درون‌حافظه‌ای و همگام‌سازی موازی
+# ---------------------------------------------------------------------------
+class NewsStore:
+    def __init__(self, data_file: Path) -> None:
+        self.data_file = data_file
+        self.lock = threading.Lock()
+        self.live_articles: List[Dict[str, Any]] = []
+        self.last_refresh_iso: Optional[str] = None
+        self.sources_online: int = 0
+        self.og_image_cache: Dict[str, Optional[str]] = {}
+        self.full_article_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._refresh_in_progress = False
+        self._enrich_in_progress = False
+
+    def read_dataset(self) -> Dict[str, Any]:
+        return json.loads(self.data_file.read_text(encoding="utf-8"))
+
+    def get_merged_articles(self, dataset: Dict[str, Any]) -> List[Dict[str, Any]]:
+        seen: Set[str] = set()
+        merged: List[Dict[str, Any]] = []
+        curated = dataset.get("articles", [])
+        curated_lead = curated[:5]
+        curated_archive = sorted(curated[5:], key=lambda a: a.get("publishedAt", ""), reverse=True)
+        with self.lock:
+            live_copy = list(self.live_articles)
+        for art in [*curated_lead, *live_copy, *curated_archive]:
+            key = str(art.get("title", "")).strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            merged.append(art)
+        return merged
+
+    def compute_stats(self, articles: List[Dict[str, Any]]) -> Dict[str, Any]:
+        by_cat = {k: 0 for k in CATEGORY_LABELS}
+        by_src: Dict[str, int] = {}
+        for a in articles:
+            cat = a.get("category", "cloud")
+            by_cat[cat] = by_cat.get(cat, 0) + 1
+            sid = a.get("sourceId")
+            if sid:
+                by_src[sid] = by_src.get(sid, 0) + 1
+        with self.lock:
+            live_count = len(self.live_articles)
+            online = self.sources_online
+        return {
+            "totalAll": len(articles),
+            "liveCount": live_count,
+            "sourcesOnline": online,
+            "byCategory": by_cat,
+            "bySource": by_src,
+        }
+
+    def sync_feeds(self) -> Dict[str, Any]:
+        with self.lock:
+            if self._refresh_in_progress:
+                return {
+                    "addedCount": 0,
+                    "totalLiveCount": len(self.live_articles),
+                    "sourcesChecked": 0,
+                    "sourcesSucceeded": self.sources_online,
+                    "updatedAt": self.last_refresh_iso or datetime.now(timezone.utc).isoformat(),
+                }
+            self._refresh_in_progress = True
+
+        try:
+            dataset = self.read_dataset()
+            sources = [
+                s
+                for s in dataset.get("feedSources", [])
+                if str(s.get("url", "")).startswith("https://")
+            ]
+            collected: List[Dict[str, Any]] = []
+            succeeded = 0
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                future_map = {pool.submit(parse_feed_items, s): s for s in sources}
+                for fut in concurrent.futures.as_completed(future_map):
+                    try:
+                        items = fut.result()
+                        if items:
+                            succeeded += 1
+                            collected.extend(items)
+                    except Exception:
+                        continue
+
+            with self.lock:
+                prev_map = {a["id"]: a for a in self.live_articles}
+                existing_ids = set(prev_map.keys())
+                added = sum(1 for a in collected if a["id"] not in existing_ids)
+                if collected:
+                    deduped: Dict[str, Dict[str, Any]] = {}
+                    for item in [*collected, *self.live_articles]:
+                        if not item.get("imageUrl"):
+                            cached_og = self.og_image_cache.get(item["sourceUrl"])
+                            prev = prev_map.get(item["id"])
+                            if cached_og:
+                                item["imageUrl"] = cached_og
+                            elif prev and prev.get("imageUrl"):
+                                item["imageUrl"] = prev["imageUrl"]
+                        deduped[item["id"]] = item
+                    sorted_items = sorted(
+                        deduped.values(),
+                        key=lambda a: a.get("publishedAt", ""),
+                        reverse=True,
+                    )
+                    self.live_articles = sorted_items[:260]
+                self.sources_online = succeeded
+                self.last_refresh_iso = datetime.now(timezone.utc).isoformat()
+                total_live = len(self.live_articles)
+                updated_at = self.last_refresh_iso
+
+            allowed_hosts = get_allowed_hosts(dataset)
+            threading.Thread(target=self._enrich_images, args=(allowed_hosts,), daemon=True).start()
+
+            return {
+                "addedCount": added,
+                "totalLiveCount": total_live,
+                "sourcesChecked": len(sources),
+                "sourcesSucceeded": succeeded,
+                "updatedAt": updated_at,
+            }
+        finally:
+            with self.lock:
+                self._refresh_in_progress = False
+
+    def _enrich_images(self, allowed_hosts: Set[str]) -> None:
+        with self.lock:
+            if self._enrich_in_progress:
+                return
+            self._enrich_in_progress = True
+            targets = [
+                a
+                for a in self.live_articles
+                if not a.get("imageUrl") and a.get("sourceUrl") not in self.og_image_cache
+            ][:45]
+
+        def fetch_one(article: Dict[str, Any]) -> None:
+            url = article.get("sourceUrl", "")
+            safe = is_allowed_article_url(url, allowed_hosts)
+            if not safe:
+                with self.lock:
+                    self.og_image_cache[url] = None
+                return
+            try:
+                html_text, final_url, ct = http_get_text(safe, timeout=5.5, max_bytes=120_000)
+                if "html" not in ct.lower() or not is_allowed_article_url(final_url, allowed_hosts):
+                    raise ValueError("Invalid response")
+                og = extract_og_image(html_text)
+                with self.lock:
+                    self.og_image_cache[url] = og
+                    if og:
+                        article["imageUrl"] = og
+            except Exception:
+                with self.lock:
+                    self.og_image_cache[url] = None
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+                list(pool.map(fetch_one, targets))
+        finally:
+            with self.lock:
+                self._enrich_in_progress = False
+
+    def fetch_full_article(self, raw_url: str) -> Tuple[int, Dict[str, Any]]:
+        dataset = self.read_dataset()
+        allowed_hosts = get_allowed_hosts(dataset)
+        valid_url = is_allowed_article_url(raw_url, allowed_hosts)
+        if not valid_url:
+            return 403, {
+                "url": raw_url,
+                "fetchedFull": False,
+                "blocks": [],
+                "wordCount": 0,
+                "readTimeMinutes": 0,
+                "note": "دامنه این مقاله در فهرست رسانه‌های متصل نیست.",
+            }
+
+        now = time.time()
+        with self.lock:
+            cached = self.full_article_cache.get(valid_url)
+            if cached and now - cached[0] < 1800:
+                return 200, cached[1]
+
+        try:
+            html_text, final_url, ct = http_get_text(valid_url, timeout=8.0, max_bytes=1_800_000)
+            if not is_allowed_article_url(final_url, allowed_hosts) or "html" not in ct.lower():
+                raise ValueError("Unsupported content")
+            blocks, lead_image = extract_structured_article(html_text)
+            word_count = sum(len(b["text"].split()) for b in blocks)
+            fetched_full = len(blocks) >= 2 and word_count >= 80
+            payload: Dict[str, Any] = {
+                "url": valid_url,
+                "fetchedFull": fetched_full,
+                "blocks": blocks if fetched_full else [],
+                "leadImage": lead_image,
+                "wordCount": word_count,
+                "readTimeMinutes": max(1, round(word_count / 180)),
+                "note": None
+                if fetched_full
+                else "سایت منبع متن کامل را به صورت مستقیم ارائه نداد؛ خلاصه فید نمایش داده می‌شود.",
+            }
+            with self.lock:
+                if len(self.full_article_cache) >= 120:
+                    oldest = next(iter(self.full_article_cache))
+                    self.full_article_cache.pop(oldest, None)
+                self.full_article_cache[valid_url] = (now, payload)
+            return 200, payload
+        except Exception:
+            return 200, {
+                "url": valid_url,
+                "fetchedFull": False,
+                "blocks": [],
+                "wordCount": 0,
+                "readTimeMinutes": 0,
+                "note": "دریافت مستقیم متن کامل از سایت منبع در دسترس نبود؛ می‌توانید از نسخه منبع اصلی استفاده کنید.",
+            }
+
+
+# ---------------------------------------------------------------------------
+# سرور HTTP محلی (ارائه‌دهنده فرانت‌اند WinUI 3 + مسیرهای API)
+# ---------------------------------------------------------------------------
+def make_handler(store: NewsStore, dist_dir: Path):
+    dist_root = dist_dir.resolve()
+
+    class DidebanHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return  # سکوت کامل در حالت دسکتاپ
+
+        def _send_json(self, status: int, payload: Dict[str, Any]) -> None:
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/feeds/refresh":
+                self._send_json(200, store.sync_feeds())
+                return
+            self._send_json(404, {"error": "مسیر پیدا نشد"})
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+
+            if parsed.path == "/api/news":
+                try:
+                    dataset = store.read_dataset()
+                    all_articles = store.get_merged_articles(dataset)
+                    stats = store.compute_stats(all_articles)
+
+                    raw_cat = qs.get("category", ["all"])[0]
+                    category = raw_cat if raw_cat in VALID_CATEGORIES else "all"
+                    source = qs.get("source", [""])[0].strip()[:64]
+                    q = qs.get("q", [""])[0].strip().lower()[:120]
+                    ids_raw = qs.get("ids", [""])[0].strip()
+                    saved_ids = set(x for x in ids_raw.split(",") if x) if ids_raw else None
+
+                    try:
+                        offset = max(0, int(qs.get("offset", ["0"])[0]))
+                    except ValueError:
+                        offset = 0
+                    try:
+                        limit = min(40, max(1, int(qs.get("limit", ["18"])[0])))
+                    except ValueError:
+                        limit = 18
+
+                    filtered = []
+                    for a in all_articles:
+                        if saved_ids is not None and a["id"] not in saved_ids:
+                            continue
+                        if category != "all" and a.get("category") != category:
+                            continue
+                        if source and a.get("sourceId") != source:
+                            continue
+                        if q:
+                            hay = " ".join(
+                                [
+                                    str(a.get("title", "")),
+                                    str(a.get("subtitle", "")),
+                                    str(a.get("summary", "")),
+                                    str(a.get("source", "")),
+                                    str(a.get("categoryLabel", "")),
+                                    " ".join(a.get("tags", [])),
+                                ]
+                            ).lower()
+                            if q not in hay:
+                                continue
+                        filtered.append(a)
+
+                    page = filtered[offset : offset + limit]
+                    next_offset = offset + len(page) if offset + len(page) < len(filtered) else None
+
+                    self._send_json(
+                        200,
+                        {
+                            "appName": dataset.get("appName", "دیده‌بان فناوری"),
+                            "appNameEn": dataset.get("appNameEn", "DidebanTech"),
+                            "version": dataset.get("version", "3.0.0"),
+                            "updatedAt": store.last_refresh_iso or dataset.get("updatedAt"),
+                            "updatedAtJalali": dataset.get("updatedAtJalali", "۳۰ آذر ۱۴۰۵"),
+                            "description": dataset.get("description", ""),
+                            "categories": dataset.get("categories", []),
+                            "feedSources": dataset.get("feedSources", []),
+                            "articles": page,
+                            "total": len(filtered),
+                            "offset": offset,
+                            "limit": limit,
+                            "hasMore": next_offset is not None,
+                            "nextOffset": next_offset,
+                            "stats": stats,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(500, {"error": f"خطا در خواندن فهرست اخبار: {exc}"})
+                return
+
+            if parsed.path == "/api/article/full":
+                raw_url = qs.get("url", [""])[0].strip()
+                if not raw_url or len(raw_url) > 1200:
+                    self._send_json(400, {"error": "نشانی مقاله معتبر نیست"})
+                    return
+                status, payload = store.fetch_full_article(raw_url)
+                self._send_json(status, payload)
+                return
+
+            # سرو فایل‌های استاتیک فرانت‌اند WinUI 3 (با جلوگیری از Path Traversal)
+            rel_path = urllib.parse.unquote(parsed.path).lstrip("/")
+            candidate = (dist_root / rel_path).resolve()
+            if not str(candidate).startswith(str(dist_root)) or not candidate.is_file():
+                candidate = dist_root / "index.html"
+
+            if not candidate.is_file():
+                self._send_json(404, {"error": "فایل‌های رابط کاربری یافت نشدند."})
+                return
+
+            mime_type, _ = mimetypes.guess_type(str(candidate))
+            if not mime_type:
+                mime_type = "application/octet-stream"
+            data = candidate.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mime_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    return DidebanHandler
+
+
+def pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def main() -> None:
-    app = QApplication(sys.argv)
-    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-    load_persian_font(app)
-    window = DidebanTechApp()
-    window.show()
-    sys.exit(app.exec())
+    mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
+    mimetypes.add_type("image/webp", ".webp")
+
+    dist_dir = find_web_dist_dir()
+    data_file = find_data_file()
+    store = NewsStore(data_file)
+
+    port = pick_free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(store, dist_dir))
+    server_url = f"http://127.0.0.1:{port}"
+
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+
+    # همگام‌سازی اولیه ۱۱ فید فارسی در پس‌زمینه بدون کند کردن باز شدن پنجره
+    threading.Thread(target=store.sync_feeds, daemon=True).start()
+
+    if "--server-only" in sys.argv:
+        print(f"DidebanTech Python server listening at {server_url} (dist={dist_dir})")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            server.shutdown()
+        return
+
+    if webview is not None:
+        window = webview.create_window(
+            title="دیده‌بان فناوری — خبرخوان هوش مصنوعی، برنامه‌نویسی و تکنولوژی",
+            url=server_url,
+            width=1360,
+            height=860,
+            min_size=(900, 620),
+            background_color="#1B1E24",
+            text_select=True,
+        )
+        try:
+            webview.start(gui="edgechromium" if os.name == "nt" else None)
+        except Exception:
+            try:
+                webview.start()
+            except Exception:
+                webbrowser.open(server_url)
+                input("برای بستن برنامه کلید Enter را بزنید...")
+        finally:
+            server.shutdown()
+    else:
+        print(f"کتابخانه pywebview نصب نیست؛ برنامه در مرورگر باز شد: {server_url}")
+        webbrowser.open(server_url)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            server.shutdown()
 
 
 if __name__ == "__main__":

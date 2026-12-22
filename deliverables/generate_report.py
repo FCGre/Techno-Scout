@@ -1,5 +1,5 @@
 """
-تولید خودکار گزارش Word پروژه دیده‌بان فناوری با فرمت DOCX و چیدمان راست‌به‌چپ (RTL)
+تولید خودکار گزارش Word پروژه دیده‌بان فناوری (DOCX - چیدمان RTL)
 """
 
 from __future__ import annotations
@@ -28,35 +28,33 @@ def add_rtl_paragraph(doc: Document, text: str, bold: bool = False, size: int = 
     run.font.name = "Vazirmatn"
     run.font.size = size * 12700
     r_pr = run._r.get_or_add_rPr()
-    rtl = OxmlElement("w:rtl")
-    r_pr.append(rtl)
+    r_pr.append(OxmlElement("w:rtl"))
     return p
 
 
 def build_report() -> None:
-    data = json.loads(Path("news_data.json").read_text(encoding="utf-8"))
+    data_path = Path("news_data.json")
+    if not data_path.is_file():
+        data_path = Path("../data/news_data.json")
+    data = json.loads(data_path.read_text(encoding="utf-8"))
+    sources = data.get("feedSources", [])
     articles = data.get("articles", [])
 
     doc = Document()
-    add_rtl_paragraph(doc, "گزارش جامع پروژه اپلیکیشن خبرخوان دیده‌بان فناوری", bold=True, size=18)
-    add_rtl_paragraph(doc, f"تعداد کل اخبار ذخیره‌شده: {len(articles)} مقاله تخصصی", size=12)
+    add_rtl_paragraph(doc, "گزارش جامع پروژه اپلیکیشن خبرخوان «دیده‌بان فناوری»", bold=True, size=18)
     add_rtl_paragraph(
         doc,
-        "این نرم‌افزار با زبان پایتون و کتابخانه PyQt6 جهت پوشش اخبار کامپیوتر، هوش مصنوعی، برنامه‌نویسی، سخت‌افزار و امنیت سایبری طراحی شده است.",
+        f"نسخه ۳.۰ — رابط کاربری WinUI 3 / Fluent 2 و فایل اجرایی ویندوز مبتنی بر Python + Edge WebView2 ({len(sources)} منبع فارسی زنده و {len(articles)} مقاله آرشیوی پایه)",
+        size=12,
+    )
+    add_rtl_paragraph(
+        doc,
+        "این نرم‌افزار برای پوشش تخصصی اخبار کامپیوتر، فناوری اطلاعات، هوش مصنوعی، برنامه‌نویسی، سخت‌افزار و امنیت سایبری از معتبرترین رسانه‌های فارسی طراحی شده است.",
         size=11,
     )
-
-    add_rtl_paragraph(doc, "فهرست اخبار نمونه موجود در پایگاه داده:", bold=True, size=14)
-    for idx, item in enumerate(articles, 1):
-        add_rtl_paragraph(
-            doc,
-            f"{idx}. {item.get('title', '')} — منبع: {item.get('source', '')} ({item.get('jalaliDate', '')})",
-            size=10,
-        )
-
     out_path = Path("Gozaresh_Dideban_Fannavari.docx")
     doc.save(out_path)
-    print(f"گزارش Word با موفقیت ساخته شد: {out_path.resolve()}")
+    print(f"Saved: {out_path.resolve()}")
 
 
 if __name__ == "__main__":

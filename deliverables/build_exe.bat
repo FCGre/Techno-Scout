@@ -1,25 +1,22 @@
 @echo off
 chcp 65001 > nul
-echo ===================================================
-echo   DidebanTech - Windows EXE Automated Build Script
-echo ===================================================
-echo.
+echo [1/4] Building WinUI 3 frontend...
+pushd ..
+call npm ci
+call npm run build
+popd
 
-if not exist .venv (
-    echo [1/4] Creating Python virtual environment...
-    python -m venv .venv
-)
+echo [2/4] Syncing compiled frontend and Persian dataset...
+if exist dist_web rmdir /s /q dist_web
+xcopy /e /i /y ..\dist dist_web > nul
+copy /y ..\data\news_data.json news_data.json > nul
 
-call .venv\Scripts\activate.bat
-
-echo [2/4] Installing required packages...
-python -m pip install --upgrade pip
+echo [3/4] Installing Python dependencies...
+pip install --upgrade pip
 pip install -r requirements.txt
 
-echo [3/4] Compiling standalone DidebanTech.exe with PyInstaller...
+echo [4/4] Building DidebanTech.exe with PyInstaller...
 pyinstaller --clean --noconfirm build_exe.spec
 
-echo [4/4] Done! Executable location:
-echo   dist\DidebanTech.exe
-echo.
+echo Done! Output: deliverables\dist\DidebanTech.exe
 pause
