@@ -28,13 +28,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
-          cache: 'npm'
+          package-manager-cache: false
 
       - name: Install frontend dependencies and build WinUI 3 UI
         run: |
@@ -42,7 +42,7 @@ jobs:
           npm run build
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -82,7 +82,7 @@ jobs:
           Write-Host ("Built successfully: {0} ({1:N2} MB)" -f $exe, $size)
 
       - name: Upload DidebanTech.exe artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: DidebanTech-Windows-EXE
           path: deliverables/dist/DidebanTech.exe
