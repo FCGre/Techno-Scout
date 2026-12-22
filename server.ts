@@ -1156,6 +1156,28 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    if (!enableHmr) {
+      // Vite 8 still serves /@vite/client calling transport.connect() even with ws: false.
+      // Skip only the HMR socket connect call so all client exports (updateStyle, etc.) remain intact.
+      app.get('/@vite/client', async (_req, res, next) => {
+        try {
+          const transformed = await vite.transformRequest('/@vite/client');
+          if (!transformed?.code) {
+            next();
+            return;
+          }
+          const patched = transformed.code
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket disabled */'
+            )
+            .replace('setupForwardConsoleHandler(transport, forwardConsole);', '');
+          res.type('application/javascript; charset=utf-8').send(patched);
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
     app.use(
       '/src/assets',
       express.static(path.resolve(__dirname, 'src/assets'), {
