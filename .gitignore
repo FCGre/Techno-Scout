@@ -18,3 +18,5 @@ data/rss_cache.json
 data/custom_sources.json
 playwright-report/
 test-results/
+dev-dist/
+public/assets/aistudio/
