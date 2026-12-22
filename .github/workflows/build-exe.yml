@@ -22,6 +22,30 @@ permissions:
   contents: write
 
 jobs:
+  e2e:
+    name: E2E Smoke Tests (Playwright)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install dependencies and Chromium
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Build production UI and run Playwright tests
+        run: |
+          npm run build
+          npm run test:e2e
+
   build-exe:
     name: Build DidebanTech.exe (WinUI 3 + Python)
     runs-on: windows-latest

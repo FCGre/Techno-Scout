@@ -3,7 +3,9 @@ import {
   DEFAULT_READER_SETTINGS,
   loadJsonStorage,
   saveJsonStorage,
+  type LineHeightMode,
   type ReaderSettings,
+  type ReaderTheme,
   type ReadingWidth,
 } from '../utils/storage.ts';
 
@@ -20,7 +22,15 @@ export function useReaderSettings() {
       saved.readingWidth === 'wide' || saved.readingWidth === 'full' || saved.readingWidth === 'standard'
         ? saved.readingWidth
         : DEFAULT_READER_SETTINGS.readingWidth;
-    return { fontScale, readingWidth };
+    const readerTheme: ReaderTheme =
+      saved.readerTheme === 'sepia' || saved.readerTheme === 'oled' || saved.readerTheme === 'light'
+        ? saved.readerTheme
+        : DEFAULT_READER_SETTINGS.readerTheme;
+    const lineHeight: LineHeightMode =
+      saved.lineHeight === 'compact' || saved.lineHeight === 'relaxed' || saved.lineHeight === 'normal'
+        ? saved.lineHeight
+        : DEFAULT_READER_SETTINGS.lineHeight;
+    return { fontScale, readingWidth, readerTheme, lineHeight };
   });
 
   useEffect(() => {
@@ -38,9 +48,17 @@ export function useReaderSettings() {
     setSettings((prev) => ({ ...prev, readingWidth: width }));
   }, []);
 
+  const setReaderTheme = useCallback((readerTheme: ReaderTheme) => {
+    setSettings((prev) => ({ ...prev, readerTheme }));
+  }, []);
+
+  const setLineHeight = useCallback((lineHeight: LineHeightMode) => {
+    setSettings((prev) => ({ ...prev, lineHeight }));
+  }, []);
+
   const resetSettings = useCallback(() => {
     setSettings(DEFAULT_READER_SETTINGS);
   }, []);
 
-  return { settings, setFontScale, setReadingWidth, resetSettings };
+  return { settings, setFontScale, setReadingWidth, setReaderTheme, setLineHeight, resetSettings };
 }

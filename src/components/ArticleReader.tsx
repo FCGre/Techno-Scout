@@ -13,29 +13,50 @@ import {
   Minimize2,
   Minus,
   Moon,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
+  Square,
   Sun,
+  Volume2,
+  WifiOff,
 } from 'lucide-react';
-import type { Article, ArticleBlock, FullArticleResponse } from '../../shared/types.ts';
+import type {
+  Article,
+  ArticleBlock,
+  FullArticleResponse,
+  SavedArticleSnapshot,
+} from '../../shared/types.ts';
 import { formatRelativeTimeFa, toFaNum } from '../utils/format.ts';
-import type { ReadingWidth } from '../utils/storage.ts';
+import {
+  isSafeHttpUrl,
+  type LineHeightMode,
+  type ReaderTheme,
+  type ReadingWidth,
+} from '../utils/storage.ts';
 import { EditorialImage } from './EditorialImage.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface ArticleReaderProps {
   article: Article | null;
+  savedSnapshot?: SavedArticleSnapshot;
   isBookmarked: boolean;
   isDark: boolean;
   fontScale: number;
   readingWidth: ReadingWidth;
+  readerTheme: ReaderTheme;
+  lineHeight: LineHeightMode;
   hasPrev: boolean;
   hasNext: boolean;
   onClose: () => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleBookmark: (id: string, article?: Article, fullBlocks?: ArticleBlock[]) => void;
+  onUpdateSavedBlocks?: (id: string, article: Article, fullBlocks: ArticleBlock[]) => void;
   onToggleTheme: () => void;
   onSetFontScale: (updater: number | ((prev: number) => number)) => void;
   onSetReadingWidth: (width: ReadingWidth) => void;
+  onSetReaderTheme: (theme: ReaderTheme) => void;
+  onSetLineHeight: (mode: LineHeightMode) => void;
   onPrev: () => void;
   onNext: () => void;
 }
@@ -52,19 +73,39 @@ const WIDTH_LABEL: Record<ReadingWidth, string> = {
   full: 'تمام‌عرض',
 };
 
+const LINE_HEIGHT_CLASS: Record<LineHeightMode, string> = {
+  compact: 'leading-[1.75]',
+  normal: 'leading-[2.05]',
+  relaxed: 'leading-[2.35]',
+};
+
+const THEME_LABEL: Record<ReaderTheme, string> = {
+  light: 'پیش‌فرض',
+  sepia: 'کاغذی',
+  oled: 'عمیق',
+};
+
+const SPEECH_RATES = [0.85, 1, 1.25, 1.5];
+
 export function ArticleReader({
   article,
+  savedSnapshot,
   isBookmarked,
   isDark,
   fontScale,
   readingWidth,
+  readerTheme,
+  lineHeight,
   hasPrev,
   hasNext,
   onClose,
   onToggleBookmark,
+  onUpdateSavedBlocks,
   onToggleTheme,
   onSetFontScale,
   onSetReadingWidth,
+  onSetReaderTheme,
+  onSetLineHeight,
   onPrev,
   onNext,
 }: ArticleReaderProps) {
@@ -75,16 +116,30 @@ export function ArticleReader({
 
   const [loadingFull, setLoadingFull] = useState(false);
   const [fullData, setFullData] = useState<FullArticleResponse | null>(null);
+  const [usedOfflineSnapshot, setUsedOfflineSnapshot] = useState(false);
+
+  // Persian Speech Synthesis (TTS)
+  const [ttsState, setTtsState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [ttsRateIdx, setTtsRateIdx] = useState(1);
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const backBtnRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  // Reset state and fetch complete article text whenever the article changes
+  const stopSpeech = () => {
+    if (speechSupported) {
+      window.speechSynthesis.cancel();
+    }
+    setTtsState('idle');
+  };
+
   useEffect(() => {
+    stopSpeech();
     setScrollProgress(0);
     setCopied(false);
     setFullData(null);
+    setUsedOfflineSnapshot(false);
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
@@ -95,21 +150,36 @@ export function ArticleReader({
 
     const focusTimer = window.setTimeout(() => backBtnRef.current?.focus(), 60);
 
-    // Fetch full article text for live RSS articles
     const controller = new AbortController();
     const fetchFull = async () => {
       setLoadingFull(true);
       try {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (savedSnapshot?.fullBlocks?.length) {
+            setUsedOfflineSnapshot(true);
+          }
+          return;
+        }
         const res = await fetch(`/api/article/full?url=${encodeURIComponent(article.sourceUrl)}`, {
           signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (savedSnapshot?.fullBlocks?.length) setUsedOfflineSnapshot(true);
+          return;
+        }
         const data = (await res.json()) as FullArticleResponse;
         if (!controller.signal.aborted) {
           setFullData(data);
+          if (data.fetchedFull && data.blocks.length > 0 && onUpdateSavedBlocks) {
+            onUpdateSavedBlocks(article.id, article, data.blocks);
+          } else if (!data.fetchedFull && savedSnapshot?.fullBlocks?.length) {
+            setUsedOfflineSnapshot(true);
+          }
         }
       } catch {
-        // Silently retain RSS content if aborted or unreachable
+        if (!controller.signal.aborted && savedSnapshot?.fullBlocks?.length) {
+          setUsedOfflineSnapshot(true);
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoadingFull(false);
@@ -117,8 +187,11 @@ export function ArticleReader({
       }
     };
 
-    if (article.isLive && /^https?:\/\//i.test(article.sourceUrl)) {
+    if (article.isLive && isSafeHttpUrl(article.sourceUrl)) {
       void fetchFull();
+    } else if (savedSnapshot?.fullBlocks?.length) {
+      setUsedOfflineSnapshot(true);
+      setLoadingFull(false);
     } else {
       setLoadingFull(false);
     }
@@ -126,10 +199,11 @@ export function ArticleReader({
     return () => {
       window.clearTimeout(focusTimer);
       controller.abort();
+      stopSpeech();
     };
   }, [article?.id]);
 
-  // Keyboard shortcuts: Esc closes, ArrowRight/ArrowLeft and K/J navigate
+  // Keyboard shortcuts
   useEffect(() => {
     if (!article) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -140,11 +214,24 @@ export function ArticleReader({
         if (document.fullscreenElement) {
           void document.exitFullscreen?.();
         } else {
+          stopSpeech();
           onClose();
         }
-      } else if ((e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') && hasNext && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (
+        (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') &&
+        hasNext &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
         onNext();
-      } else if ((e.key === 'ArrowRight' || e.key.toLowerCase() === 'k') && hasPrev && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (
+        (e.key === 'ArrowRight' || e.key.toLowerCase() === 'k') &&
+        hasPrev &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
         onPrev();
       }
     };
@@ -152,16 +239,12 @@ export function ArticleReader({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [article, onClose, hasPrev, hasNext, onPrev, onNext]);
 
-  // Track browser native fullscreen state
   useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Lock background body scroll when reader is open
   useEffect(() => {
     if (!article) return;
     const prev = document.body.style.overflow;
@@ -197,6 +280,18 @@ export function ArticleReader({
     );
   };
 
+  const cycleReaderTheme = () => {
+    onSetReaderTheme(
+      readerTheme === 'light' ? 'sepia' : readerTheme === 'sepia' ? 'oled' : 'light'
+    );
+  };
+
+  const cycleLineHeight = () => {
+    onSetLineHeight(
+      lineHeight === 'compact' ? 'normal' : lineHeight === 'normal' ? 'relaxed' : 'compact'
+    );
+  };
+
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -220,21 +315,65 @@ export function ArticleReader({
     }
   };
 
-  const safeHref =
-    article && (article.sourceUrl.startsWith('https://') || article.sourceUrl.startsWith('http://'))
-      ? article.sourceUrl
-      : undefined;
+  const safeHref = article && isSafeHttpUrl(article.sourceUrl) ? article.sourceUrl : undefined;
 
   const displayBlocks: ArticleBlock[] =
     fullData?.fetchedFull && fullData.blocks.length > 0
       ? fullData.blocks
+      : savedSnapshot?.fullBlocks && savedSnapshot.fullBlocks.length > 0
+      ? savedSnapshot.fullBlocks
       : (article?.content ?? []).map((text) => ({ type: 'p', text }));
+
+  const handleToggleSpeech = () => {
+    if (!speechSupported || !article) return;
+    if (ttsState === 'playing') {
+      window.speechSynthesis.pause();
+      setTtsState('paused');
+      return;
+    }
+    if (ttsState === 'paused') {
+      window.speechSynthesis.resume();
+      setTtsState('playing');
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const spokenText = [article.title, article.summary, ...displayBlocks.map((b) => b.text)]
+      .filter(Boolean)
+      .join('. ')
+      .slice(0, 6000);
+    const utter = new SpeechSynthesisUtterance(spokenText);
+    const voices = window.speechSynthesis.getVoices();
+    const faVoice = voices.find((v) => v.lang.toLowerCase().startsWith('fa'));
+    if (faVoice) utter.voice = faVoice;
+    utter.lang = faVoice?.lang ?? 'fa-IR';
+    utter.rate = SPEECH_RATES[ttsRateIdx] ?? 1;
+    utter.onend = () => setTtsState('idle');
+    utter.onerror = () => setTtsState('idle');
+    setTtsState('playing');
+    window.speechSynthesis.speak(utter);
+  };
+
+  const handleCycleSpeechRate = () => {
+    const nextIdx = (ttsRateIdx + 1) % SPEECH_RATES.length;
+    setTtsRateIdx(nextIdx);
+    if (ttsState !== 'idle') {
+      stopSpeech();
+    }
+  };
 
   const heroImage = article?.imageUrl || fullData?.leadImage;
   const effectiveReadTime =
     fullData?.fetchedFull && fullData.readTimeMinutes > 0
       ? fullData.readTimeMinutes
       : article?.readTimeMinutes ?? 3;
+
+  const readerCardThemeClass =
+    readerTheme === 'sepia'
+      ? 'reader-theme-sepia'
+      : readerTheme === 'oled'
+      ? 'reader-theme-oled'
+      : 'winui-card text-[#1E1E1E] dark:text-[#EFEFEF]';
 
   return (
     <AnimatePresence>
@@ -248,9 +387,15 @@ export function ArticleReader({
           role="dialog"
           aria-modal="true"
           aria-labelledby="reader-title"
-          className="fixed inset-0 z-50 winui-mica flex flex-col overflow-hidden"
+          className={`fixed inset-0 z-50 flex flex-col overflow-hidden ${
+            readerTheme === 'oled'
+              ? 'bg-black text-[#EAEAEA]'
+              : readerTheme === 'sepia'
+              ? 'bg-[#EFE5CD] text-[#2E251A]'
+              : 'winui-mica'
+          }`}
         >
-          {/* WinUI 3 Top ProgressBar (indeterminate while fetching full article, determinate when scrolling) */}
+          {/* Top Progress Bar */}
           <div className="h-[3px] w-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden shrink-0">
             {loadingFull ? (
               <div className="h-full bg-[#005FB8] dark:bg-[#60CDFF] rounded-full winui-progress-indeterminate" />
@@ -262,15 +407,16 @@ export function ArticleReader({
             )}
           </div>
 
-          {/* Floating WinUI 3 Acrylic Reading CommandBar */}
+          {/* Reading CommandBar */}
           <header className="winui-acrylic border-b border-black/[0.06] dark:border-white/[0.07] shrink-0">
-            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
-              {/* Right side: Back & source context */}
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
+              {/* Right side */}
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   ref={backBtnRef}
                   type="button"
                   onClick={() => {
+                    stopSpeech();
                     if (document.fullscreenElement) {
                       void document.exitFullscreen?.();
                     }
@@ -282,20 +428,60 @@ export function ArticleReader({
                   <span>بازگشت</span>
                 </button>
 
-                <span className="hidden md:inline text-[12px] text-[#5C5C5C] dark:text-[#A8A8A8] truncate pr-2">
+                <span className="hidden lg:inline text-[12px] text-[#5C5C5C] dark:text-[#A8A8A8] truncate pr-2">
                   {article.source} · {article.categoryLabel}
                 </span>
                 {!loadingFull && scrollProgress > 0 && (
-                  <span className="hidden lg:inline-flex text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#005FB8]/10 dark:bg-[#60CDFF]/14 text-[#005FB8] dark:text-[#60CDFF] font-semibold">
+                  <span className="hidden xl:inline-flex text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#005FB8]/10 dark:bg-[#60CDFF]/14 text-[#005FB8] dark:text-[#60CDFF] font-semibold">
                     {toFaNum(scrollProgress)}٪
                   </span>
                 )}
               </div>
 
-              {/* Left side: WinUI 3 Reading Tools */}
+              {/* Left side tools */}
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                {/* Persian Speech Synthesis (TTS) */}
+                {speechSupported && (
+                  <div className="hidden sm:flex items-center winui-control rounded-[4px] h-9 px-0.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleSpeech}
+                      title={ttsState === 'playing' ? 'توقف موقت خوانش' : 'خوانش صوتی مقاله'}
+                      aria-label={ttsState === 'playing' ? 'توقف موقت خوانش' : 'خوانش صوتی مقاله'}
+                      className="w-8 h-7 rounded-[3px] inline-flex items-center justify-center text-[#005FB8] dark:text-[#60CDFF] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      {ttsState === 'playing' ? (
+                        <Pause className="w-3.5 h-3.5" />
+                      ) : ttsState === 'paused' ? (
+                        <Play className="w-3.5 h-3.5" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    {ttsState !== 'idle' && (
+                      <button
+                        type="button"
+                        onClick={stopSpeech}
+                        title="توقف خوانش صوتی"
+                        aria-label="توقف خوانش صوتی"
+                        className="w-7 h-7 rounded-[3px] inline-flex items-center justify-center text-[#B91C1C] dark:text-[#FCA5A5] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        <Square className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCycleSpeechRate}
+                      title="سرعت خوانش"
+                      className="px-1.5 h-7 rounded-[3px] text-[10.5px] font-mono tabular-nums text-[#5C5C5C] dark:text-[#C4C4C4] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      {SPEECH_RATES[ttsRateIdx]}x
+                    </button>
+                  </div>
+                )}
+
                 {/* Font Size Stepper */}
-                <div className="hidden sm:flex items-center winui-control rounded-[4px] h-9 px-0.5">
+                <div className="hidden md:flex items-center winui-control rounded-[4px] h-9 px-0.5">
                   <button
                     type="button"
                     onClick={() => onSetFontScale((s) => Math.max(15, s - 1))}
@@ -317,12 +503,22 @@ export function ArticleReader({
                   </button>
                 </div>
 
-                {/* Reading Width Toggle */}
+                {/* Paper Theme Cycle */}
+                <button
+                  type="button"
+                  onClick={cycleReaderTheme}
+                  title={`رنگ صفحه مطالعه: ${THEME_LABEL[readerTheme]}`}
+                  className="hidden lg:inline-flex winui-control h-9 px-2.5 rounded-[4px] items-center text-[11.5px] font-medium text-[#1A1A1A] dark:text-white cursor-pointer whitespace-nowrap"
+                >
+                  {THEME_LABEL[readerTheme]}
+                </button>
+
+                {/* Width Toggle */}
                 <button
                   type="button"
                   onClick={cycleWidth}
                   title={`عرض متن: ${WIDTH_LABEL[readingWidth]}`}
-                  className="hidden md:inline-flex winui-control h-9 px-2.5 rounded-[4px] items-center gap-1.5 text-[12px] text-[#1A1A1A] dark:text-white cursor-pointer whitespace-nowrap"
+                  className="hidden xl:inline-flex winui-control h-9 px-2.5 rounded-[4px] items-center gap-1.5 text-[12px] text-[#1A1A1A] dark:text-white cursor-pointer whitespace-nowrap"
                 >
                   <Columns2 className="w-3.5 h-3.5 text-[#005FB8] dark:text-[#60CDFF]" aria-hidden="true" />
                   <span>{WIDTH_LABEL[readingWidth]}</span>
@@ -331,9 +527,9 @@ export function ArticleReader({
                 {/* Bookmark */}
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(article.id)}
+                  onClick={() => onToggleBookmark(article.id, article, displayBlocks)}
                   aria-pressed={isBookmarked}
-                  title={isBookmarked ? 'حذف از نشان‌شده‌ها' : 'نشان کردن مقاله'}
+                  title={isBookmarked ? 'حذف از نشان‌شده‌ها' : 'ذخیره آفلاین'}
                   className={`h-9 px-2.5 sm:px-3 rounded-[4px] inline-flex items-center gap-1.5 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     isBookmarked
                       ? 'bg-[#005FB8] text-white dark:bg-[#60CDFF] dark:text-[#0B1220]'
@@ -345,7 +541,7 @@ export function ArticleReader({
                     fill={isBookmarked ? 'currentColor' : 'none'}
                     aria-hidden="true"
                   />
-                  <span className="hidden lg:inline">{isBookmarked ? 'نشان‌شده' : 'نشان'}</span>
+                  <span className="hidden lg:inline">{isBookmarked ? 'ذخیره‌شده' : 'ذخیره'}</span>
                 </button>
 
                 {/* Copy link */}
@@ -377,7 +573,7 @@ export function ArticleReader({
                   )}
                 </button>
 
-                {/* True Fullscreen Toggle */}
+                {/* Fullscreen */}
                 <button
                   type="button"
                   onClick={() => void handleToggleFullscreen()}
@@ -390,13 +586,12 @@ export function ArticleReader({
                   ) : (
                     <Maximize2 className="w-4 h-4 text-[#005FB8] dark:text-[#60CDFF]" />
                   )}
-                  <span className="hidden xl:inline">{isFullscreen ? 'عادی' : 'تمام‌صفحه'}</span>
                 </button>
               </div>
             </div>
           </header>
 
-          {/* Full-Viewport Scrollable Article Surface (NO visible scrollbar) */}
+          {/* Article Scroll Surface */}
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -410,12 +605,12 @@ export function ArticleReader({
               className={`mx-auto px-4 sm:px-8 lg:px-10 py-8 sm:py-12 transition-[max-width] duration-200 ${WIDTH_CLASS[readingWidth]}`}
             >
               {/* Meta Strip */}
-              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[#5C5C5C] dark:text-[#B4B4B4] mb-4">
-                <span className="px-2.5 py-0.5 rounded-[4px] bg-[#005FB8]/10 dark:bg-[#60CDFF]/14 text-[#005FB8] dark:text-[#60CDFF] font-semibold">
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px] opacity-80 mb-4">
+                <span className="px-2.5 py-0.5 rounded-[4px] bg-[#005FB8]/12 dark:bg-[#60CDFF]/16 text-[#005FB8] dark:text-[#60CDFF] font-semibold">
                   {article.categoryLabel}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1A1A] dark:text-white">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
                   {article.sourceId && (
                     <SourceLogo sourceId={article.sourceId} name={article.source} size="sm" />
                   )}
@@ -433,31 +628,31 @@ export function ArticleReader({
                 )}
               </div>
 
-              {/* Display Headline in Lalezar */}
               <h1
                 id="reader-title"
                 dir="rtl"
-                className="font-display text-[clamp(1.85rem,4vw,3.1rem)] leading-[1.28] text-[#1A1A1A] dark:text-white mb-4"
+                className="font-display text-[clamp(1.85rem,4vw,3.1rem)] leading-[1.28] mb-4"
               >
                 {article.title}
               </h1>
 
-              {/* Subtitle / Lead */}
-              <p
-                dir="rtl"
-                className="text-base sm:text-[18.5px] leading-[1.85] text-[#4A4A4A] dark:text-[#C8C8C8] mb-6"
-              >
+              <p dir="rtl" className="text-base sm:text-[18.5px] leading-[1.85] opacity-85 mb-6">
                 {article.summary || article.subtitle}
               </p>
 
-              {/* WinUI 3 InfoBar for full-article retrieval status */}
-              {(loadingFull || fullData) && (
+              {/* Status InfoBar */}
+              {(loadingFull || fullData || usedOfflineSnapshot) && (
                 <div className="winui-card rounded-[6px] px-4 py-2.5 mb-7 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                   <div className="flex items-center gap-2 text-[#4A4A4A] dark:text-[#D0D0D0]">
                     {loadingFull ? (
                       <>
                         <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#005FB8] dark:text-[#60CDFF]" aria-hidden="true" />
                         <span>در حال دریافت متن کامل مقاله از «{article.source}»...</span>
+                      </>
+                    ) : usedOfflineSnapshot ? (
+                      <>
+                        <WifiOff className="w-3.5 h-3.5 text-[#005FB8] dark:text-[#60CDFF]" aria-hidden="true" />
+                        <span>نمایش نسخه ذخیره‌شده برای مطالعه آفلاین.</span>
                       </>
                     ) : fullData?.fetchedFull ? (
                       <>
@@ -483,7 +678,7 @@ export function ArticleReader({
                 </div>
               )}
 
-              {/* Hero Image Card — uses bespoke WinUI 3 cover if article lacks image */}
+              {/* Hero Cover */}
               <figure className="mb-9">
                 <div className="aspect-[16/9] w-full rounded-[10px] overflow-hidden winui-card">
                   <EditorialImage
@@ -495,25 +690,22 @@ export function ArticleReader({
                   />
                 </div>
                 {article.imageCaption && (
-                  <figcaption className="mt-2.5 text-xs text-[#5C5C5C] dark:text-[#A8A8A8] text-center">
+                  <figcaption className="mt-2.5 text-xs opacity-75 text-center">
                     {article.imageCaption}
                   </figcaption>
                 )}
               </figure>
 
-              {/* Elevated Reading Surface with Comfortable Vazirmatn Prose */}
+              {/* Elevated Reading Surface */}
               <div
                 dir="rtl"
-                className="winui-card rounded-[10px] p-6 sm:p-10 space-y-6 text-[#1E1E1E] dark:text-[#EFEFEF] leading-[2.05]"
+                className={`rounded-[10px] border p-6 sm:p-10 space-y-6 ${readerCardThemeClass} ${LINE_HEIGHT_CLASS[lineHeight]}`}
                 style={{ fontSize: `${fontScale}px` }}
               >
                 {displayBlocks.map((block, index) => {
                   if (block.type === 'h2') {
                     return (
-                      <h2
-                        key={index}
-                        className="font-display text-[1.45em] leading-[1.35] text-[#1A1A1A] dark:text-white pt-4"
-                      >
+                      <h2 key={index} className="font-display text-[1.45em] leading-[1.35] pt-4">
                         {block.text}
                       </h2>
                     );
@@ -532,7 +724,7 @@ export function ArticleReader({
                     return (
                       <blockquote
                         key={index}
-                        className="pr-5 border-r-[3px] border-[#005FB8] dark:border-[#60CDFF] text-[#4A4A4A] dark:text-[#D4D4D4] bg-black/[0.02] dark:bg-white/[0.03] rounded-l-[6px] py-3 pl-4"
+                        className="pr-5 border-r-[3px] border-[#005FB8] dark:border-[#60CDFF] opacity-90 bg-black/[0.025] dark:bg-white/[0.04] rounded-l-[6px] py-3 pl-4"
                       >
                         {block.text}
                       </blockquote>
@@ -542,31 +734,52 @@ export function ArticleReader({
                 })}
               </div>
 
-              {/* Mobile Font Size Controls */}
-              <div className="sm:hidden mt-5 flex items-center justify-center gap-2">
-                <span className="text-xs text-[#5C5C5C] dark:text-[#A8A8A8]">اندازه متن:</span>
+              {/* Mobile quick controls */}
+              <div className="sm:hidden mt-5 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => onSetFontScale((s) => Math.max(15, s - 1))}
-                  className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center text-[#1A1A1A] dark:text-white"
+                  className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center"
                   aria-label="کوچک کردن متن"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-mono tabular-nums text-[#5C5C5C] dark:text-[#C4C4C4] w-7 text-center">
-                  {fontScale}
-                </span>
+                <span className="text-xs font-mono tabular-nums w-7 text-center">{fontScale}</span>
                 <button
                   type="button"
                   onClick={() => onSetFontScale((s) => Math.min(26, s + 1))}
-                  className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center text-[#1A1A1A] dark:text-white"
+                  className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center"
                   aria-label="بزرگ کردن متن"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={cycleReaderTheme}
+                  className="winui-control h-9 px-3 rounded-[4px] text-[12px] font-medium"
+                >
+                  {THEME_LABEL[readerTheme]}
+                </button>
+                <button
+                  type="button"
+                  onClick={cycleLineHeight}
+                  className="winui-control h-9 px-3 rounded-[4px] text-[12px] font-medium"
+                >
+                  خطوط
+                </button>
+                {speechSupported && (
+                  <button
+                    type="button"
+                    onClick={handleToggleSpeech}
+                    className="winui-control h-9 px-3 rounded-[4px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#005FB8] dark:text-[#60CDFF]"
+                  >
+                    {ttsState === 'playing' ? <Pause className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    <span>خوانش</span>
+                  </button>
+                )}
               </div>
 
-              {/* Key Takeaways Card */}
+              {/* Key Takeaways */}
               {article.keyTakeaways.length > 0 && (
                 <section className="mt-7 winui-card rounded-[8px] p-5 sm:p-7">
                   <h3 className="font-display text-xl text-[#1A1A1A] dark:text-white mb-4">
@@ -610,7 +823,7 @@ export function ArticleReader({
                 )}
               </div>
 
-              {/* Seamless Previous / Next Article Navigation */}
+              {/* Prev / Next Navigation */}
               <nav
                 aria-label="جابه‌جایی بین مقالات"
                 className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 pb-6"
@@ -638,7 +851,7 @@ export function ArticleReader({
             </m.article>
           </div>
 
-          {/* Flat 2D Scroll-to-Top Button inside Reader */}
+          {/* Scroll-to-Top */}
           <AnimatePresence>
             {showReaderTop && (
               <m.button

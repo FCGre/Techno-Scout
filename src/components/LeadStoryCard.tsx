@@ -3,14 +3,16 @@ import { Bookmark, BookOpen, Check } from 'lucide-react';
 import type { Article } from '../../shared/types.ts';
 import { formatRelativeTimeFa, toFaNum } from '../utils/format.ts';
 import { EditorialImage } from './EditorialImage.tsx';
+import { HighlightText } from './HighlightText.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface LeadStoryCardProps {
   article: Article;
   isBookmarked: boolean;
   isRead: boolean;
+  searchQuery?: string;
   onOpen: (article: Article) => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleBookmark: (id: string, article?: Article) => void;
   onFilterBySource: (sourceId: string) => void;
 }
 
@@ -18,6 +20,7 @@ export function LeadStoryCard({
   article,
   isBookmarked,
   isRead,
+  searchQuery,
   onOpen,
   onToggleBookmark,
   onFilterBySource,
@@ -87,10 +90,10 @@ export function LeadStoryCard({
           className="group text-right w-full cursor-pointer"
         >
           <h2 className="font-display text-[clamp(1.65rem,3vw,2.6rem)] leading-[1.24] text-[#1A1A1A] dark:text-white group-hover:text-[#005FB8] dark:group-hover:text-[#60CDFF] transition-colors mb-3">
-            {article.title}
+            <HighlightText text={article.title} query={searchQuery} />
           </h2>
           <p className="text-[13.5px] sm:text-[14.5px] leading-[1.9] text-[#4A4A4A] dark:text-[#C8C8C8] line-clamp-3">
-            {article.summary}
+            <HighlightText text={article.summary} query={searchQuery} />
           </p>
         </button>
       </div>
@@ -107,7 +110,7 @@ export function LeadStoryCard({
 
         <button
           type="button"
-          onClick={() => onToggleBookmark(article.id)}
+          onClick={() => onToggleBookmark(article.id, article)}
           aria-pressed={isBookmarked}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-[12px] font-medium cursor-pointer transition-colors ${
             isBookmarked

@@ -15,5 +15,6 @@ deliverables/dist_web/
 deliverables/news_data.json
 deliverables/sources.json
 data/rss_cache.json
-
-
+data/custom_sources.json
+playwright-report/
+test-results/

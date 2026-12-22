@@ -6,6 +6,7 @@ import {
   Code2,
   Globe,
   Home,
+  Keyboard,
   Menu,
   Moon,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { FeedSource } from '../../shared/types.ts';
 import { toFaNum } from '../utils/format.ts';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 export type NavSection = 'home' | 'ai' | 'programming' | 'sources' | 'saved';
@@ -40,6 +42,7 @@ interface NavViewProps {
   onToggleTheme: () => void;
   onRefresh: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
 }
 
 const PRIMARY_ITEMS: Array<{
@@ -72,6 +75,7 @@ function PaneContent({
   onToggleTheme,
   onRefresh,
   onOpenSettings,
+  onOpenShortcuts,
   isMobileDrawer,
 }: NavViewProps & { isMobileDrawer?: boolean }) {
   const [sourcesOpen, setSourcesOpen] = useState(true);
@@ -276,6 +280,21 @@ function PaneContent({
         <button
           type="button"
           onClick={() => {
+            onOpenShortcuts();
+            if (isMobileDrawer) onCloseMobile();
+          }}
+          title="کلیدهای میانبر (?)"
+          className={`w-full h-9 rounded-[5px] flex items-center text-[#3A3A3A] dark:text-[#D4D4D4] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer ${
+            showLabels ? 'px-3 gap-3' : 'justify-center'
+          }`}
+        >
+          <Keyboard className="w-4 h-4 shrink-0 text-[#5C5C5C] dark:text-[#B4B4B4]" aria-hidden="true" />
+          {showLabels && <span className="text-[13px]">میانبرهای کیبورد</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             onOpenSettings();
             if (isMobileDrawer) onCloseMobile();
           }}
@@ -287,6 +306,10 @@ function PaneContent({
           <Settings className="w-4 h-4 shrink-0 text-[#5C5C5C] dark:text-[#B4B4B4]" aria-hidden="true" />
           {showLabels && <span className="text-[13px]">تنظیمات و خروجی</span>}
         </button>
+
+        <div className={`pt-1 ${showLabels ? '' : 'flex justify-center'}`}>
+          <PWAInstallButton compact={!showLabels} fullWidth={showLabels} />
+        </div>
       </div>
     </div>
   );

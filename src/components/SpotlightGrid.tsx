@@ -3,14 +3,16 @@ import { Bookmark, Check } from 'lucide-react';
 import type { Article } from '../../shared/types.ts';
 import { formatRelativeTimeFa, toFaNum } from '../utils/format.ts';
 import { EditorialImage } from './EditorialImage.tsx';
+import { HighlightText } from './HighlightText.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface SpotlightGridProps {
   articles: Article[];
   bookmarks: string[];
   readIds: Set<string>;
+  searchQuery?: string;
   onOpen: (article: Article) => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleBookmark: (id: string, article?: Article) => void;
   onFilterBySource: (sourceId: string) => void;
 }
 
@@ -18,6 +20,7 @@ export function SpotlightGrid({
   articles,
   bookmarks,
   readIds,
+  searchQuery,
   onOpen,
   onToggleBookmark,
   onFilterBySource,
@@ -96,10 +99,10 @@ export function SpotlightGrid({
                   className="group text-right w-full cursor-pointer"
                 >
                   <h3 className="font-display text-[19.5px] leading-[1.32] text-[#1A1A1A] dark:text-white group-hover:text-[#005FB8] dark:group-hover:text-[#60CDFF] transition-colors mb-2 line-clamp-2">
-                    {article.title}
+                    <HighlightText text={article.title} query={searchQuery} />
                   </h3>
                   <p className="text-[12.5px] leading-relaxed text-[#4A4A4A] dark:text-[#C4C4C4] line-clamp-2">
-                    {article.summary}
+                    <HighlightText text={article.summary} query={searchQuery} />
                   </p>
                 </button>
               </div>
@@ -110,7 +113,7 @@ export function SpotlightGrid({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(article.id)}
+                  onClick={() => onToggleBookmark(article.id, article)}
                   aria-pressed={saved}
                   aria-label={saved ? 'حذف از نشان‌شده‌ها' : 'نشان کردن گزارش'}
                   className={`p-1 rounded-[4px] transition-colors cursor-pointer ${

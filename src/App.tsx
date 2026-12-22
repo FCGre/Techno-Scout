@@ -5,14 +5,17 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
-import { ArrowUp, X } from 'lucide-react';
+import { ArrowUp, Clock, EyeOff, SlidersHorizontal, X } from 'lucide-react';
 import type {
-  Article,
   CategoryId,
+  Article,
   FeedSource,
   NewsPageResponse,
   NewsStats,
   RefreshResponse,
+  SortOrder,
+  SourceHealth,
+  TimeRangeFilter,
 } from '../shared/types.ts';
 import { NavigationView, TopCommandBar, type NavSection } from './components/Header.tsx';
 import { LeadStoryCard } from './components/LeadStoryCard.tsx';
@@ -20,6 +23,7 @@ import { HotBriefsPanel } from './components/HotBriefsPanel.tsx';
 import { SpotlightGrid } from './components/SpotlightGrid.tsx';
 import { CategoryCoverage } from './components/CategoryCoverage.tsx';
 import { ArchiveGrid } from './components/ArchiveGrid.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { useBookmarks } from './hooks/useBookmarks.ts';
 import { useReadHistory } from './hooks/useReadHistory.ts';
 import { useReaderSettings } from './hooks/useReaderSettings.ts';
@@ -33,6 +37,9 @@ const SourcesView = lazy(() =>
 );
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal.tsx').then((mod) => ({ default: mod.SettingsModal }))
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal.tsx').then((mod) => ({ default: mod.ShortcutsModal }))
 );
 
 const THEME_KEY = 'didebantech_theme_v2';
@@ -52,9 +59,11 @@ export default function App() {
   const [paneCollapsed, setPaneCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [articles, setArticles] = useState<Article[]>([]);
   const [sources, setSources] = useState<FeedSource[]>([]);
+  const [sourceHealth, setSourceHealth] = useState<Record<string, SourceHealth>>({});
   const [categories, setCategories] = useState<Array<{ id: CategoryId; label: string }>>(DEFAULT_CATEGORIES);
   const [stats, setStats] = useState<NewsStats>({
     totalAll: 0,
@@ -74,9 +83,13 @@ export default function App() {
 
   const [category, setCategory] = useState<CategoryId>('all');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshingSourceId, setRefreshingSourceId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -92,9 +105,16 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const { bookmarks, toggleBookmark } = useBookmarks(showNotice);
+  const { bookmarks, savedSnapshots, toggleBookmark, updateSavedBlocks } = useBookmarks(showNotice);
   const { readIds, markRead, clearReadHistory } = useReadHistory();
-  const { settings, setFontScale, setReadingWidth, resetSettings } = useReaderSettings();
+  const {
+    settings,
+    setFontScale,
+    setReadingWidth,
+    setReaderTheme,
+    setLineHeight,
+    resetSettings,
+  } = useReaderSettings();
 
   const readIdSet = useMemo(() => new Set(readIds), [readIds]);
 
@@ -120,15 +140,19 @@ export default function App() {
     }
   }, [isDark]);
 
-  // Quick "/" keyboard shortcut to focus search
+  // Global keyboard shortcuts: "/" focuses search, "?" toggles shortcuts modal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      if (searchInputRef.current) {
+
+      if (e.key === '/' && searchInputRef.current) {
         e.preventDefault();
         searchInputRef.current.focus();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -155,6 +179,22 @@ export default function App() {
     [markRead]
   );
 
+  const loadOfflineSavedArticles = useCallback(() => {
+    const q = debouncedQuery.toLowerCase();
+    const list = bookmarks
+      .map((id) => savedSnapshots[id]?.article)
+      .filter((art): art is Article => Boolean(art))
+      .filter((art) => {
+        if (!q) return true;
+        return `${art.title} ${art.summary} ${art.source}`.toLowerCase().includes(q);
+      });
+    setArticles(list);
+    setTotalFiltered(list.length);
+    setHasMore(false);
+    setNextOffset(null);
+    setError(null);
+  }, [bookmarks, savedSnapshots, debouncedQuery]);
+
   const fetchNewsPage = useCallback(
     async (opts: { offset: number; append: boolean; silent?: boolean }) => {
       const reqId = ++requestSeqRef.current;
@@ -171,6 +211,8 @@ export default function App() {
         }
         if (selectedSourceId) params.set('source', selectedSourceId);
         if (debouncedQuery) params.set('q', debouncedQuery);
+        if (navSection !== 'saved' && timeRange !== 'all') params.set('range', timeRange);
+        if (navSection !== 'saved' && sortOrder !== 'newest') params.set('sort', sortOrder);
         if (navSection === 'saved') {
           params.set('ids', bookmarks.join(','));
         }
@@ -182,6 +224,7 @@ export default function App() {
         if (reqId !== requestSeqRef.current) return;
 
         setSources(data.feedSources);
+        if (data.sourceHealth) setSourceHealth(data.sourceHealth);
         setCategories(data.categories);
         setStats(data.stats);
         setUpdatedAtJalali(data.updatedAtJalali);
@@ -195,11 +238,17 @@ export default function App() {
             const uniqueNew = data.articles.filter((a) => !seen.has(a.id));
             return [...prev, ...uniqueNew];
           });
+        } else if (navSection === 'saved' && data.articles.length === 0 && Object.keys(savedSnapshots).length > 0) {
+          loadOfflineSavedArticles();
         } else {
           setArticles(data.articles);
         }
       } catch (err) {
         if (reqId !== requestSeqRef.current) return;
+        if (navSection === 'saved' && !opts.append) {
+          loadOfflineSavedArticles();
+          return;
+        }
         if (!opts.append) {
           setError(err instanceof Error ? err.message : 'خطا در اتصال به سرور');
         } else {
@@ -212,7 +261,18 @@ export default function App() {
         }
       }
     },
-    [navSection, category, selectedSourceId, debouncedQuery, bookmarks, showNotice]
+    [
+      navSection,
+      category,
+      selectedSourceId,
+      debouncedQuery,
+      timeRange,
+      sortOrder,
+      bookmarks,
+      savedSnapshots,
+      loadOfflineSavedArticles,
+      showNotice,
+    ]
   );
 
   useEffect(() => {
@@ -226,7 +286,16 @@ export default function App() {
       return;
     }
     void fetchNewsPage({ offset: 0, append: false });
-  }, [navSection, category, selectedSourceId, debouncedQuery, fetchNewsPage, bookmarks.length]);
+  }, [
+    navSection,
+    category,
+    selectedSourceId,
+    debouncedQuery,
+    timeRange,
+    sortOrder,
+    fetchNewsPage,
+    bookmarks.length,
+  ]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -235,6 +304,8 @@ export default function App() {
         category === 'all' &&
         !selectedSourceId &&
         !debouncedQuery &&
+        timeRange === 'all' &&
+        sortOrder === 'newest' &&
         articles.length <= PAGE_SIZE
       ) {
         void fetchNewsPage({ offset: 0, append: false, silent: true });
@@ -242,6 +313,21 @@ export default function App() {
     }, 5500);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchSourcesSnapshot = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sources');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        sources: FeedSource[];
+        health?: Record<string, SourceHealth>;
+      };
+      setSources(data.sources);
+      if (data.health) setSourceHealth(data.health);
+    } catch {
+      // Keep current list on error
+    }
   }, []);
 
   const handleLoadMore = useCallback(() => {
@@ -271,16 +357,96 @@ export default function App() {
       const res = await fetch('/api/feeds/refresh', { method: 'POST' });
       if (!res.ok) throw new Error('به‌روزرسانی انجام نشد');
       const data = (await res.json()) as RefreshResponse;
-      await fetchNewsPage({ offset: 0, append: false, silent: true });
+      if (navSection === 'sources') await fetchSourcesSnapshot();
+      else await fetchNewsPage({ offset: 0, append: false, silent: true });
       if (data.sourcesSucceeded > 0) {
-        showNotice(`${toFaNum(data.totalLiveCount)} خبر زنده از ${toFaNum(data.sourcesSucceeded)} منبع فارسی در دسترس است.`);
+        showNotice(
+          `${toFaNum(data.totalLiveCount)} خبر زنده از ${toFaNum(data.sourcesSucceeded)} منبع در دسترس است.`
+        );
       } else {
-        showNotice('اتصال به فیدهای خارجی موقتاً برقرار نشد؛ آرشیو فارسی نمایش داده می‌شود.');
+        showNotice('اتصال به فیدهای خارجی موقتاً برقرار نشد؛ آرشیو نمایش داده می‌شود.');
       }
     } catch {
-      showNotice('خطا در همگام‌سازی؛ آرشیو فارسی در دسترس است.');
+      showNotice('خطا در همگام‌سازی؛ آرشیو در دسترس است.');
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleRefreshSingleSource = async (sourceId: string) => {
+    if (refreshingSourceId) return;
+    setRefreshingSourceId(sourceId);
+    try {
+      const res = await fetch(`/api/feeds/refresh?source=${encodeURIComponent(sourceId)}`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw new Error('failed');
+      const data = (await res.json()) as RefreshResponse;
+      await fetchSourcesSnapshot();
+      showNotice(
+        data.sourcesSucceeded > 0
+          ? `منبع با موفقیت همگام‌سازی شد (${toFaNum(data.addedCount)} خبر جدید).`
+          : 'دریافت از این منبع موقتاً ناموفق بود.'
+      );
+    } catch {
+      showNotice('به‌روزرسانی این منبع ناموفق بود.');
+    } finally {
+      setRefreshingSourceId(null);
+    }
+  };
+
+  const handleAddSource = async (payload: {
+    name: string;
+    url: string;
+    category: Exclude<CategoryId, 'all'>;
+    description: string;
+  }): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { error?: string; source?: FeedSource };
+      if (!res.ok) return data.error ?? 'افزودن منبع ناموفق بود.';
+      await fetchSourcesSnapshot();
+      showNotice(`منبع «${payload.name}» با موفقیت اضافه شد.`);
+      return null;
+    } catch {
+      return 'خطا در برقراری ارتباط با سرور.';
+    }
+  };
+
+  const handleToggleSource = async (sourceId: string, enabled: boolean) => {
+    try {
+      const res = await fetch(`/api/sources/${encodeURIComponent(sourceId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) throw new Error('failed');
+      setSources((prev) => prev.map((s) => (s.id === sourceId ? { ...s, enabled } : s)));
+      showNotice(enabled ? 'منبع فعال شد.' : 'منبع غیرفعال شد.');
+    } catch {
+      showNotice('تغییر وضعیت منبع ناموفق بود.');
+    }
+  };
+
+  const handleDeleteSource = async (sourceId: string) => {
+    try {
+      const res = await fetch(`/api/sources/${encodeURIComponent(sourceId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('failed');
+      setSources((prev) => prev.filter((s) => s.id !== sourceId));
+      setSourceHealth((prev) => {
+        const copy = { ...prev };
+        delete copy[sourceId];
+        return copy;
+      });
+      showNotice('منبع دلخواه حذف شد.');
+    } catch {
+      showNotice('حذف منبع ناموفق بود.');
     }
   };
 
@@ -313,22 +479,30 @@ export default function App() {
     [sources, selectedSourceId]
   );
 
+  const visibleArticles = useMemo(
+    () => (unreadOnly ? articles.filter((a) => !readIdSet.has(a.id)) : articles),
+    [articles, unreadOnly, readIdSet]
+  );
+
   const selectedArticleIndex = useMemo(() => {
     if (!selectedArticle) return -1;
-    return articles.findIndex((a) => a.id === selectedArticle.id);
-  }, [articles, selectedArticle]);
+    return visibleArticles.findIndex((a) => a.id === selectedArticle.id);
+  }, [visibleArticles, selectedArticle]);
 
   const isFrontPage =
     navSection === 'home' &&
     category === 'all' &&
     !selectedSourceId &&
     debouncedQuery === '' &&
-    articles.length >= 10;
+    timeRange === 'all' &&
+    sortOrder === 'newest' &&
+    !unreadOnly &&
+    visibleArticles.length >= 10;
 
-  const leadArticle = isFrontPage ? articles[0] : null;
-  const briefsRail = isFrontPage ? articles.slice(1, 6) : [];
-  const spotlightTrio = isFrontPage ? articles.slice(6, 9) : [];
-  const archiveArticles = isFrontPage ? articles.slice(9) : articles;
+  const leadArticle = isFrontPage ? visibleArticles[0] : null;
+  const briefsRail = isFrontPage ? visibleArticles.slice(1, 6) : [];
+  const spotlightTrio = isFrontPage ? visibleArticles.slice(6, 9) : [];
+  const archiveArticles = isFrontPage ? visibleArticles.slice(9) : visibleArticles;
 
   const categoryBreakdown = useMemo(() => {
     const items = categories.filter((c) => c.id !== 'all') as Array<{
@@ -346,7 +520,7 @@ export default function App() {
   const pageTitle = activeSourceName
     ? activeSourceName
     : navSection === 'sources'
-    ? 'منابع فارسی'
+    ? 'منابع خبری'
     : navSection === 'saved'
     ? 'نشان‌شده‌ها'
     : navSection === 'ai'
@@ -358,9 +532,9 @@ export default function App() {
   const pageSubtitle = activeSourceName
     ? `آرشیو زنده و پیوسته از ${activeSourceName}`
     : navSection === 'sources'
-    ? `${toFaNum(sources.length)} مرجع رسمی فناوری فارسی`
+    ? `${toFaNum(sources.length)} مرجع خبری متصل و قابل مدیریت`
     : navSection === 'saved'
-    ? `${toFaNum(bookmarks.length)} مقاله ذخیره‌شده برای مطالعه`
+    ? `${toFaNum(bookmarks.length)} مقاله ذخیره‌شده برای مطالعه آفلاین`
     : `خبرخوان زنده فارسی · ${updatedAtJalali} · ${toFaNum(stats.totalAll || totalFiltered)} خبر`;
 
   const archiveHeading = activeSourceName
@@ -372,6 +546,7 @@ export default function App() {
     : categories.find((c) => c.id === category)?.label ?? 'نتایج';
 
   const isFeedView = navSection !== 'sources';
+  const displayedCount = unreadOnly ? visibleArticles.length : articles.length;
 
   return (
     <LazyMotion features={domAnimation}>
@@ -383,7 +558,7 @@ export default function App() {
             collapsed={paneCollapsed}
             mobileOpen={mobileMenuOpen}
             bookmarksCount={bookmarks.length}
-            sources={sources}
+            sources={sources.filter((s) => s.enabled !== false)}
             bySource={stats.bySource}
             selectedSourceId={selectedSourceId}
             totalArticles={stats.totalAll || totalFiltered}
@@ -396,6 +571,7 @@ export default function App() {
             onToggleTheme={() => setIsDark((d) => !d)}
             onRefresh={() => void handleRefreshFeeds()}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
           />
 
           <div
@@ -416,54 +592,113 @@ export default function App() {
               onRefresh={() => void handleRefreshFeeds()}
             />
 
-            <main id="main-content" className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
+            <main
+              id="main-content"
+              className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5"
+            >
               {isFeedView && (
                 <>
                   {navSection !== 'saved' && (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div
-                        role="tablist"
-                        aria-label="دسته‌بندی اخبار"
-                        className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 max-w-full"
-                      >
-                        {categories.map((cat) => {
-                          const active = category === cat.id;
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div
+                          role="tablist"
+                          aria-label="دسته‌بندی اخبار"
+                          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 max-w-full"
+                        >
+                          {categories.map((cat) => {
+                            const active = category === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                role="tab"
+                                aria-selected={active}
+                                type="button"
+                                onClick={() => handleSelectCategory(cat.id)}
+                                className={`relative px-3.5 h-9 rounded-[5px] text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                  active
+                                    ? 'font-semibold text-[#1A1A1A] dark:text-white bg-white/95 dark:bg-white/[0.08] border border-black/[0.09] dark:border-white/[0.11]'
+                                    : 'font-normal text-[#5C5C5C] dark:text-[#B4B4B4] hover:text-[#1A1A1A] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] border border-transparent'
+                                }`}
+                              >
+                                {cat.label}
+                                {active && (
+                                  <m.span
+                                    layoutId="winui-selector-pill"
+                                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                                    className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-5 h-[3px] rounded-full bg-[#005FB8] dark:bg-[#60CDFF]"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeSourceName && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSourceId(null)}
+                            className="winui-control inline-flex items-center gap-1.5 h-8 px-3 rounded-[4px] text-[12px] font-semibold text-[#005FB8] dark:text-[#60CDFF] cursor-pointer whitespace-nowrap"
+                          >
+                            <span>فیلتر: {activeSourceName}</span>
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Compact Flat 2D Filter & Sort Bar */}
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="inline-flex items-center gap-1 text-[#5C5C5C] dark:text-[#A8A8A8] ml-1">
+                          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="hidden sm:inline">فیلتر:</span>
+                        </span>
+
+                        {(['all', 'today', 'week'] as TimeRangeFilter[]).map((range) => {
+                          const label = range === 'all' ? 'همه زمان‌ها' : range === 'today' ? 'امروز' : 'هفته اخیر';
+                          const active = timeRange === range;
                           return (
                             <button
-                              key={cat.id}
-                              role="tab"
-                              aria-selected={active}
+                              key={range}
                               type="button"
-                              onClick={() => handleSelectCategory(cat.id)}
-                              className={`relative px-3.5 h-9 rounded-[5px] text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                              onClick={() => setTimeRange(range)}
+                              className={`h-7 px-2.5 rounded-[5px] text-[11.5px] font-medium cursor-pointer transition-colors ${
                                 active
-                                  ? 'font-semibold text-[#1A1A1A] dark:text-white bg-white/95 dark:bg-white/[0.08] border border-black/[0.09] dark:border-white/[0.11]'
-                                  : 'font-normal text-[#5C5C5C] dark:text-[#B4B4B4] hover:text-[#1A1A1A] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] border border-transparent'
+                                  ? 'winui-accent-btn font-semibold'
+                                  : 'winui-control text-[#4A4A4A] dark:text-[#CFCFCF]'
                               }`}
                             >
-                              {cat.label}
-                              {active && (
-                                <m.span
-                                  layoutId="winui-selector-pill"
-                                  transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                                  className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-5 h-[3px] rounded-full bg-[#005FB8] dark:bg-[#60CDFF]"
-                                />
-                              )}
+                              {label}
                             </button>
                           );
                         })}
-                      </div>
 
-                      {activeSourceName && (
                         <button
                           type="button"
-                          onClick={() => setSelectedSourceId(null)}
-                          className="winui-control inline-flex items-center gap-1.5 h-8 px-3 rounded-[4px] text-[12px] font-semibold text-[#005FB8] dark:text-[#60CDFF] cursor-pointer whitespace-nowrap"
+                          onClick={() => setSortOrder((s) => (s === 'newest' ? 'shortest' : 'newest'))}
+                          className={`h-7 px-2.5 rounded-[5px] inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors ${
+                            sortOrder === 'shortest'
+                              ? 'winui-accent-btn font-semibold'
+                              : 'winui-control text-[#4A4A4A] dark:text-[#CFCFCF]'
+                          }`}
                         >
-                          <span>فیلتر: {activeSourceName}</span>
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>{sortOrder === 'shortest' ? 'کوتاه‌ترین مطالعه' : 'جدیدترین'}</span>
                         </button>
-                      )}
+
+                        <button
+                          type="button"
+                          aria-pressed={unreadOnly}
+                          onClick={() => setUnreadOnly((u) => !u)}
+                          className={`h-7 px-2.5 rounded-[5px] inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors ${
+                            unreadOnly
+                              ? 'winui-accent-btn font-semibold'
+                              : 'winui-control text-[#4A4A4A] dark:text-[#CFCFCF]'
+                          }`}
+                        >
+                          <EyeOff className="w-3 h-3" aria-hidden="true" />
+                          <span>فقط خوانده‌نشده</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -497,7 +732,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {!loadingInitial && !error && articles.length === 0 && (
+                  {!loadingInitial && !error && visibleArticles.length === 0 && (
                     <div className="winui-card rounded-[10px] p-14 text-center space-y-3">
                       <h2 className="font-display text-2xl sm:text-3xl text-[#1A1A1A] dark:text-white">
                         {navSection === 'saved'
@@ -506,8 +741,8 @@ export default function App() {
                       </h2>
                       <p className="text-[13.5px] text-[#5C5C5C] dark:text-[#B4B4B4] max-w-md mx-auto">
                         {navSection === 'saved'
-                          ? 'آیکون نشانک روی هر خبر را بزنید تا برای مطالعه بعدی نگهداری شود.'
-                          : 'فیلتر منبع، دسته‌بندی یا عبارت جست‌وجو را تغییر دهید.'}
+                          ? 'آیکون نشانک روی هر خبر را بزنید تا برای مطالعه آفلاین نگهداری شود.'
+                          : 'فیلتر زمان، منبع، دسته‌بندی یا عبارت جست‌وجو را تغییر دهید.'}
                       </p>
                       <button
                         type="button"
@@ -515,16 +750,19 @@ export default function App() {
                           setSearchInput('');
                           setCategory('all');
                           setSelectedSourceId(null);
+                          setTimeRange('all');
+                          setSortOrder('newest');
+                          setUnreadOnly(false);
                           setNavSection('home');
                         }}
                         className="winui-accent-btn mt-2 px-5 py-2 rounded-[5px] text-[12.5px] font-semibold cursor-pointer"
                       >
-                        بازگشت به همه اخبار فارسی
+                        بازگشت به همه اخبار
                       </button>
                     </div>
                   )}
 
-                  {!loadingInitial && !error && articles.length > 0 && (
+                  {!loadingInitial && !error && visibleArticles.length > 0 && (
                     <>
                       {isFrontPage && leadArticle && (
                         <section aria-label="تیتر نخست و سرخط‌های داغ" className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
@@ -532,6 +770,7 @@ export default function App() {
                             article={leadArticle}
                             isBookmarked={bookmarks.includes(leadArticle.id)}
                             isRead={readIdSet.has(leadArticle.id)}
+                            searchQuery={debouncedQuery}
                             onOpen={handleOpenArticle}
                             onToggleBookmark={toggleBookmark}
                             onFilterBySource={handleFilterBySource}
@@ -540,6 +779,7 @@ export default function App() {
                             articles={briefsRail}
                             bookmarks={bookmarks}
                             readIds={readIdSet}
+                            searchQuery={debouncedQuery}
                             onOpen={handleOpenArticle}
                             onToggleBookmark={toggleBookmark}
                             onFilterBySource={handleFilterBySource}
@@ -552,6 +792,7 @@ export default function App() {
                           articles={spotlightTrio}
                           bookmarks={bookmarks}
                           readIds={readIdSet}
+                          searchQuery={debouncedQuery}
                           onOpen={handleOpenArticle}
                           onToggleBookmark={toggleBookmark}
                           onFilterBySource={handleFilterBySource}
@@ -568,13 +809,14 @@ export default function App() {
 
                       <ArchiveGrid
                         heading={archiveHeading}
-                        displayedCount={articles.length}
-                        totalFiltered={totalFiltered}
+                        displayedCount={displayedCount}
+                        totalFiltered={unreadOnly ? displayedCount : totalFiltered}
                         articles={archiveArticles}
                         pageSize={PAGE_SIZE}
                         bookmarks={bookmarks}
                         readIds={readIdSet}
-                        hasMore={hasMore}
+                        searchQuery={debouncedQuery}
+                        hasMore={unreadOnly ? false : hasMore}
                         loadingMore={loadingMore}
                         sentinelRef={sentinelRef}
                         onOpen={handleOpenArticle}
@@ -598,7 +840,13 @@ export default function App() {
                   <SourcesView
                     sources={sources}
                     bySource={stats.bySource}
+                    sourceHealth={sourceHealth}
+                    refreshingSourceId={refreshingSourceId}
                     onFilterBySource={handleFilterBySource}
+                    onRefreshSource={(id) => void handleRefreshSingleSource(id)}
+                    onAddSource={handleAddSource}
+                    onToggleSource={(id, enabled) => void handleToggleSource(id, enabled)}
+                    onDeleteSource={(id) => void handleDeleteSource(id)}
                   />
                 </Suspense>
               )}
@@ -633,7 +881,7 @@ export default function App() {
                     onClick={() => handleSelectNav('sources')}
                     className="hover:text-[#005FB8] dark:hover:text-[#60CDFF] transition-colors cursor-pointer"
                   >
-                    منابع فارسی
+                    منابع خبری
                   </button>
                 </div>
               </div>
@@ -644,23 +892,29 @@ export default function App() {
             {selectedArticle && (
               <ArticleReader
                 article={selectedArticle}
+                savedSnapshot={savedSnapshots[selectedArticle.id]}
                 isBookmarked={bookmarks.includes(selectedArticle.id)}
                 isDark={isDark}
                 fontScale={settings.fontScale}
                 readingWidth={settings.readingWidth}
+                readerTheme={settings.readerTheme}
+                lineHeight={settings.lineHeight}
                 hasPrev={selectedArticleIndex > 0}
-                hasNext={selectedArticleIndex >= 0 && selectedArticleIndex < articles.length - 1}
+                hasNext={selectedArticleIndex >= 0 && selectedArticleIndex < visibleArticles.length - 1}
                 onClose={() => setSelectedArticle(null)}
                 onToggleBookmark={toggleBookmark}
+                onUpdateSavedBlocks={updateSavedBlocks}
                 onToggleTheme={() => setIsDark((d) => !d)}
                 onSetFontScale={setFontScale}
                 onSetReadingWidth={setReadingWidth}
+                onSetReaderTheme={setReaderTheme}
+                onSetLineHeight={setLineHeight}
                 onPrev={() => {
-                  if (selectedArticleIndex > 0) handleOpenArticle(articles[selectedArticleIndex - 1]);
+                  if (selectedArticleIndex > 0) handleOpenArticle(visibleArticles[selectedArticleIndex - 1]);
                 }}
                 onNext={() => {
-                  if (selectedArticleIndex >= 0 && selectedArticleIndex < articles.length - 1) {
-                    handleOpenArticle(articles[selectedArticleIndex + 1]);
+                  if (selectedArticleIndex >= 0 && selectedArticleIndex < visibleArticles.length - 1) {
+                    handleOpenArticle(visibleArticles[selectedArticleIndex + 1]);
                   }
                 }}
               />
@@ -680,6 +934,8 @@ export default function App() {
                 onToggleTheme={() => setIsDark((d) => !d)}
                 onSetFontScale={setFontScale}
                 onSetReadingWidth={setReadingWidth}
+                onSetReaderTheme={setReaderTheme}
+                onSetLineHeight={setLineHeight}
                 onResetSettings={resetSettings}
                 onClearReadHistory={clearReadHistory}
                 onNotify={showNotice}
@@ -687,8 +943,16 @@ export default function App() {
             )}
           </Suspense>
 
+          <Suspense fallback={null}>
+            {shortcutsOpen && (
+              <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+            )}
+          </Suspense>
+
+          <OfflineIndicator />
+
           <AnimatePresence>
-            {showScrollTop && !selectedArticle && !settingsOpen && (
+            {showScrollTop && !selectedArticle && !settingsOpen && !shortcutsOpen && (
               <m.button
                 type="button"
                 initial={{ opacity: 0, y: 10 }}

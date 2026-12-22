@@ -272,6 +272,39 @@
   contain-intrinsic-size: 0 185px;
 }
 
+/* Reader-specific color themes (Sepia paper & deep OLED black) */
+.reader-theme-sepia {
+  background-color: #F4ECD8 !important;
+  color: #2E251A !important;
+  border-color: rgba(46, 37, 26, 0.14) !important;
+}
+
+.reader-theme-sepia h2,
+.reader-theme-sepia h3 {
+  color: #1F1810 !important;
+}
+
+.reader-theme-sepia blockquote {
+  background-color: rgba(46, 37, 26, 0.05) !important;
+  color: #3D3122 !important;
+  border-right-color: #8B5E34 !important;
+}
+
+.reader-theme-oled {
+  background-color: #000000 !important;
+  color: #EAEAEA !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.reader-theme-oled h2 {
+  color: #FFFFFF !important;
+}
+
+.reader-theme-oled blockquote {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: #D4D4D4 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

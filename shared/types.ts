@@ -6,6 +6,9 @@ export type CategoryId =
   | 'cybersecurity'
   | 'cloud';
 
+export type TimeRangeFilter = 'all' | 'today' | 'week';
+export type SortOrder = 'newest' | 'shortest';
+
 export interface Article {
   id: string;
   title: string;
@@ -37,6 +40,18 @@ export interface FeedSource {
   url: string;
   website: string;
   description: string;
+  isCustom?: boolean;
+  enabled?: boolean;
+}
+
+export interface SourceHealth {
+  id: string;
+  lastFetchedAt: string | null;
+  lastStatus: 'ok' | 'not_modified' | 'error' | 'idle';
+  itemCount: number;
+  etag?: string;
+  lastModified?: string;
+  error?: string;
 }
 
 export interface NewsStats {
@@ -56,6 +71,7 @@ export interface NewsPageResponse {
   description: string;
   categories: Array<{ id: CategoryId; label: string }>;
   feedSources: FeedSource[];
+  sourceHealth?: Record<string, SourceHealth>;
   articles: Article[];
   total: number;
   offset: number;
@@ -71,6 +87,7 @@ export interface RefreshResponse {
   sourcesChecked: number;
   sourcesSucceeded: number;
   updatedAt: string;
+  sourceId?: string;
 }
 
 export interface ArticleBlock {
@@ -88,3 +105,17 @@ export interface FullArticleResponse {
   note?: string;
 }
 
+export interface SavedArticleSnapshot {
+  article: Article;
+  fullBlocks?: ArticleBlock[];
+  savedAt: string;
+}
+
+export interface AppUpdateResponse {
+  checked: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  reason?: string;
+}

@@ -4,6 +4,7 @@ import { Bookmark, Check, RefreshCw } from 'lucide-react';
 import type { Article } from '../../shared/types.ts';
 import { formatRelativeTimeFa, toFaNum } from '../utils/format.ts';
 import { EditorialImage } from './EditorialImage.tsx';
+import { HighlightText } from './HighlightText.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface ArchiveGridProps {
@@ -14,11 +15,12 @@ interface ArchiveGridProps {
   pageSize: number;
   bookmarks: string[];
   readIds: Set<string>;
+  searchQuery?: string;
   hasMore: boolean;
   loadingMore: boolean;
   sentinelRef: RefObject<HTMLDivElement | null>;
   onOpen: (article: Article) => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleBookmark: (id: string, article?: Article) => void;
   onFilterBySource: (sourceId: string) => void;
   onLoadMore: () => void;
 }
@@ -31,6 +33,7 @@ export function ArchiveGrid({
   pageSize,
   bookmarks,
   readIds,
+  searchQuery,
   hasMore,
   loadingMore,
   sentinelRef,
@@ -105,11 +108,11 @@ export function ArchiveGrid({
                         isRead ? 'text-[#5C5C5C] dark:text-[#B4B4B4]' : 'text-[#1A1A1A] dark:text-white'
                       }`}
                     >
-                      {article.title}
+                      <HighlightText text={article.title} query={searchQuery} />
                     </h3>
 
                     <p className="text-[12.5px] leading-relaxed text-[#4A4A4A] dark:text-[#C0C0C0] line-clamp-2">
-                      {article.summary}
+                      <HighlightText text={article.summary} query={searchQuery} />
                     </p>
                   </button>
                 </div>
@@ -135,7 +138,7 @@ export function ArchiveGrid({
 
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(article.id)}
+                  onClick={() => onToggleBookmark(article.id, article)}
                   aria-pressed={saved}
                   aria-label={saved ? 'حذف از نشان‌شده‌ها' : 'نشان کردن خبر'}
                   className={`p-1 rounded-[4px] transition-colors cursor-pointer ${

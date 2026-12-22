@@ -2,14 +2,16 @@ import { ArrowDown, Bookmark, Check } from 'lucide-react';
 import type { Article } from '../../shared/types.ts';
 import { toFaNum } from '../utils/format.ts';
 import { EditorialImage } from './EditorialImage.tsx';
+import { HighlightText } from './HighlightText.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface HotBriefsPanelProps {
   articles: Article[];
   bookmarks: string[];
   readIds: Set<string>;
+  searchQuery?: string;
   onOpen: (article: Article) => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleBookmark: (id: string, article?: Article) => void;
   onFilterBySource: (sourceId: string) => void;
 }
 
@@ -17,6 +19,7 @@ export function HotBriefsPanel({
   articles,
   bookmarks,
   readIds,
+  searchQuery,
   onOpen,
   onToggleBookmark,
   onFilterBySource,
@@ -72,7 +75,7 @@ export function HotBriefsPanel({
 
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(item.id)}
+                  onClick={() => onToggleBookmark(item.id, item)}
                   aria-pressed={saved}
                   aria-label={saved ? 'حذف از نشان‌شده‌ها' : 'نشان کردن سرخط'}
                   className={`w-6 h-6 rounded-[4px] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
@@ -96,10 +99,10 @@ export function HotBriefsPanel({
                       isRead ? 'text-[#5C5C5C] dark:text-[#B0B0B0]' : 'text-[#1A1A1A] dark:text-white'
                     }`}
                   >
-                    {item.title}
+                    <HighlightText text={item.title} query={searchQuery} />
                   </h3>
                   <p className="text-[11.5px] leading-[1.6] text-[#5C5C5C] dark:text-[#B4B4B4] line-clamp-1">
-                    {item.summary}
+                    <HighlightText text={item.summary} query={searchQuery} />
                   </p>
                 </div>
 

@@ -44,6 +44,9 @@ class DidebanAppTests(unittest.TestCase):
             store1.live_articles = [{"id": "test-1", "title": "خبر آزمایشی", "publishedAt": "2026-12-22T00:00:00Z"}]
             store1.sources_online = 5
             store1.last_refresh_iso = "2026-12-22T00:00:00Z"
+            store1.source_health = {
+                "zoomit": {"id": "zoomit", "lastFetchedAt": "2026-12-22T00:00:00Z", "lastStatus": "ok", "itemCount": 12, "etag": '"abc"'}
+            }
             store1._save_disk_cache()
 
             self.assertTrue(cache_file.is_file())
@@ -51,7 +54,31 @@ class DidebanAppTests(unittest.TestCase):
             self.assertEqual(len(store2.live_articles), 1)
             self.assertEqual(store2.live_articles[0]["id"], "test-1")
             self.assertEqual(store2.sources_online, 5)
+            self.assertEqual(store2.source_health["zoomit"]["etag"], '"abc"')
+
+    def test_custom_feed_url_validation(self) -> None:
+        self.assertIsNotNone(dideban.parse_safe_https_feed_url("https://example.com/feed.xml"))
+        self.assertIsNone(dideban.parse_safe_https_feed_url("http://example.com/feed.xml"))
+        self.assertIsNone(dideban.parse_safe_https_feed_url("https://localhost/feed.xml"))
+        self.assertIsNone(dideban.parse_safe_https_feed_url("https://127.0.0.1/feed.xml"))
+        self.assertIsNone(dideban.parse_safe_https_feed_url("https://user:pass@example.com/feed.xml"))
+
+    def test_window_state_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = Path(tmp) / "window_state.json"
+            dideban.save_window_state(state_file, {"width": 1440, "height": 900, "x": 120, "y": 80})
+            loaded = dideban.load_window_state(state_file)
+            self.assertEqual(loaded["width"], 1440)
+            self.assertEqual(loaded["height"], 900)
+            self.assertEqual(loaded["x"], 120)
+            self.assertEqual(loaded["y"], 80)
+
+    def test_compare_semver(self) -> None:
+        self.assertGreater(dideban.compare_semver("v1.2.0", "1.0.0"), 0)
+        self.assertEqual(dideban.compare_semver("1.0.0", "v1.0.0"), 0)
+        self.assertLess(dideban.compare_semver("0.9.5", "1.0.0"), 0)
 
 
 if __name__ == "__main__":
     unittest.main()
+

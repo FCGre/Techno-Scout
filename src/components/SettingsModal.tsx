@@ -1,14 +1,29 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, m } from 'framer-motion';
-import { Download, Minus, Moon, Plus, RotateCcw, Sun, Trash2, X } from 'lucide-react';
-import type { Article } from '../../shared/types.ts';
+import {
+  Download,
+  ExternalLink,
+  Minus,
+  Moon,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { AppUpdateResponse, Article } from '../../shared/types.ts';
 import { toFaNum } from '../utils/format.ts';
 import {
   exportBookmarksCsv,
   exportBookmarksJson,
+  isSafeHttpUrl,
+  type LineHeightMode,
   type ReaderSettings,
+  type ReaderTheme,
   type ReadingWidth,
 } from '../utils/storage.ts';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 interface SettingsModalProps {
   open: boolean;
@@ -21,6 +36,8 @@ interface SettingsModalProps {
   onToggleTheme: () => void;
   onSetFontScale: (val: number | ((prev: number) => number)) => void;
   onSetReadingWidth: (width: ReadingWidth) => void;
+  onSetReaderTheme: (theme: ReaderTheme) => void;
+  onSetLineHeight: (mode: LineHeightMode) => void;
   onResetSettings: () => void;
   onClearReadHistory: () => void;
   onNotify: (msg: string) => void;
@@ -30,6 +47,18 @@ const WIDTH_OPTIONS: Array<{ id: ReadingWidth; label: string }> = [
   { id: 'standard', label: 'متوسط' },
   { id: 'wide', label: 'عریض' },
   { id: 'full', label: 'تمام‌عرض' },
+];
+
+const READER_THEME_OPTIONS: Array<{ id: ReaderTheme; label: string }> = [
+  { id: 'light', label: 'پیش‌فرض' },
+  { id: 'sepia', label: 'کاغذی' },
+  { id: 'oled', label: 'تیره عمیق' },
+];
+
+const LINE_HEIGHT_OPTIONS: Array<{ id: LineHeightMode; label: string }> = [
+  { id: 'compact', label: 'فشرده' },
+  { id: 'normal', label: 'معمولی' },
+  { id: 'relaxed', label: 'باز' },
 ];
 
 export function SettingsModal({
@@ -43,10 +72,15 @@ export function SettingsModal({
   onToggleTheme,
   onSetFontScale,
   onSetReadingWidth,
+  onSetReaderTheme,
+  onSetLineHeight,
   onResetSettings,
   onClearReadHistory,
   onNotify,
 }: SettingsModalProps) {
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateResponse | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -55,6 +89,21 @@ export function SettingsModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  const handleCheckUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await fetch('/api/app/update');
+      if (!res.ok) throw new Error('failed');
+      const data = (await res.json()) as AppUpdateResponse;
+      setUpdateInfo(data);
+    } catch {
+      onNotify('بررسی به‌روزرسانی در دسترس نبود.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -79,7 +128,7 @@ export function SettingsModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 6 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 w-full max-w-md winui-card winui-acrylic rounded-[10px] p-5 space-y-5"
+            className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar winui-card winui-acrylic rounded-[10px] p-5 space-y-5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-black/[0.08] dark:border-white/[0.09]">
               <h2 id="settings-title" className="font-display text-[22px] text-[#1A1A1A] dark:text-white">
@@ -114,7 +163,7 @@ export function SettingsModal({
                 </button>
               </div>
 
-              {/* Default font scale */}
+              {/* Font scale */}
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-[13px] font-semibold text-[#1A1A1A] dark:text-white">اندازه فونت مطالعه</div>
@@ -142,6 +191,50 @@ export function SettingsModal({
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              </div>
+
+              {/* Reader theme */}
+              <div className="space-y-2">
+                <div className="text-[13px] font-semibold text-[#1A1A1A] dark:text-white">رنگ کاغذ مطالعه</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {READER_THEME_OPTIONS.map((opt) => {
+                    const active = settings.readerTheme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSetReaderTheme(opt.id)}
+                        className={`h-9 rounded-[5px] text-[12px] font-semibold cursor-pointer ${
+                          active ? 'winui-accent-btn' : 'winui-control text-[#1A1A1A] dark:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Line height */}
+              <div className="space-y-2">
+                <div className="text-[13px] font-semibold text-[#1A1A1A] dark:text-white">فاصله خطوط متن</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {LINE_HEIGHT_OPTIONS.map((opt) => {
+                    const active = settings.lineHeight === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSetLineHeight(opt.id)}
+                        className={`h-9 rounded-[5px] text-[12px] font-semibold cursor-pointer ${
+                          active ? 'winui-accent-btn' : 'winui-control text-[#1A1A1A] dark:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -203,6 +296,47 @@ export function SettingsModal({
                     <span>خروجی CSV</span>
                   </button>
                 </div>
+              </div>
+
+              {/* PWA install & app update check */}
+              <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.09] space-y-2">
+                <PWAInstallButton fullWidth />
+
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => void handleCheckUpdate()}
+                  className="winui-control w-full h-9 px-3 rounded-[5px] inline-flex items-center justify-center gap-2 text-[12px] font-medium text-[#1A1A1A] dark:text-white disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-[#005FB8] dark:text-[#60CDFF] ${checkingUpdate ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{checkingUpdate ? 'در حال بررسی...' : 'بررسی نسخه جدید'}</span>
+                </button>
+
+                {updateInfo && (
+                  <div className="text-[12px] rounded-[5px] border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.03] px-3 py-2 flex items-center justify-between gap-2 text-[#4A4A4A] dark:text-[#CFCFCF]">
+                    <span>
+                      {updateInfo.updateAvailable
+                        ? `نسخه جدید (${updateInfo.latestVersion}) در دسترس است.`
+                        : updateInfo.checked
+                        ? `شما از آخرین نسخه (${updateInfo.currentVersion}) استفاده می‌کنید.`
+                        : `نسخه فعلی: ${updateInfo.currentVersion} — مخزن به‌روزرسانی پیکربندی نشده است.`}
+                    </span>
+                    {updateInfo.updateAvailable && isSafeHttpUrl(updateInfo.releaseUrl) && (
+                      <a
+                        href={updateInfo.releaseUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#005FB8] dark:text-[#60CDFF] font-semibold shrink-0 hover:underline"
+                      >
+                        <span>دریافت</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Read history & reset */}

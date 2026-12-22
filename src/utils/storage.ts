@@ -1,16 +1,25 @@
-import type { Article } from '../../shared/types.ts';
+import type { Article, SavedArticleSnapshot } from '../../shared/types.ts';
 
 export type ReadingWidth = 'standard' | 'wide' | 'full';
+export type ReaderTheme = 'light' | 'sepia' | 'oled';
+export type LineHeightMode = 'compact' | 'normal' | 'relaxed';
 
 export interface ReaderSettings {
   fontScale: number;
   readingWidth: ReadingWidth;
+  readerTheme: ReaderTheme;
+  lineHeight: LineHeightMode;
 }
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   fontScale: 18,
   readingWidth: 'standard',
+  readerTheme: 'light',
+  lineHeight: 'normal',
 };
+
+const SAVED_SNAPSHOTS_KEY = 'didebantech_saved_articles_v1';
+const MAX_SAVED_SNAPSHOTS = 100;
 
 export function loadJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -27,6 +36,27 @@ export function saveJsonStorage<T>(key: string, value: T): void {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Ignore storage quota or private mode failures
+  }
+}
+
+export function loadSavedSnapshots(): Record<string, SavedArticleSnapshot> {
+  return loadJsonStorage<Record<string, SavedArticleSnapshot>>(SAVED_SNAPSHOTS_KEY, {});
+}
+
+export function saveSavedSnapshots(snapshots: Record<string, SavedArticleSnapshot>): void {
+  const entries = Object.entries(snapshots)
+    .sort((a, b) => new Date(b[1].savedAt).getTime() - new Date(a[1].savedAt).getTime())
+    .slice(0, MAX_SAVED_SNAPSHOTS);
+  saveJsonStorage(SAVED_SNAPSHOTS_KEY, Object.fromEntries(entries));
+}
+
+export function isSafeHttpUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
   }
 }
 
