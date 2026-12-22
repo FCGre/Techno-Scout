@@ -1171,7 +1171,11 @@ async function startServer() {
               'transport.connect(createHMRHandler(handleMessage));',
               '/* HMR WebSocket disabled */'
             )
-            .replace('setupForwardConsoleHandler(transport, forwardConsole);', '');
+            .replace('setupForwardConsoleHandler(transport, forwardConsole);', '')
+            .replace(
+              'else throw new SendBeforeConnectError("send was called before connect");',
+              'else return;'
+            );
           res.type('application/javascript; charset=utf-8').send(patched);
         } catch (err) {
           next(err);

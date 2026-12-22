@@ -585,6 +585,7 @@ export default function App() {
               searchInput={searchInput}
               isDark={isDark}
               isRefreshing={isRefreshing}
+              showProgress={navSection !== 'home'}
               searchInputRef={searchInputRef}
               onSearchChange={setSearchInput}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}

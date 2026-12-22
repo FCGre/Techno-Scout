@@ -99,6 +99,19 @@
   -webkit-backdrop-filter: blur(30px) saturate(160%);
 }
 
+/* WinUI 3 Navigation Pane Frosted Glass (matched to Mica slate-blue tint with deeper blur) */
+.winui-sidebar {
+  background-color: rgba(242, 244, 248, 0.56);
+  backdrop-filter: blur(44px) saturate(185%);
+  -webkit-backdrop-filter: blur(44px) saturate(185%);
+}
+
+.dark .winui-sidebar {
+  background-color: rgba(27, 30, 36, 0.56);
+  backdrop-filter: blur(44px) saturate(185%);
+  -webkit-backdrop-filter: blur(44px) saturate(185%);
+}
+
 /* Flat 2D Layer 1 Card Surface with Crisp Hairline Border */
 .winui-card {
   background-color: rgba(255, 255, 255, 0.88);

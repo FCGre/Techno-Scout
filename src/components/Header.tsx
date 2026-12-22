@@ -320,7 +320,7 @@ export function NavigationView(props: NavViewProps) {
     <>
       {/* Desktop Fixed Right-Side WinUI 3 Navigation Pane (RTL) */}
       <aside
-        className={`hidden lg:block fixed top-0 right-0 bottom-0 z-30 border-l border-black/[0.06] dark:border-white/[0.07] bg-[#F3F3F3]/85 dark:bg-[#202020]/85 backdrop-blur-2xl transition-[width] duration-200 ease-out ${
+        className={`hidden lg:block fixed top-0 right-0 bottom-0 z-30 border-l border-black/[0.06] dark:border-white/[0.08] winui-sidebar transition-[width] duration-200 ease-out ${
           props.collapsed ? 'w-[60px]' : 'w-[252px]'
         }`}
       >
@@ -344,7 +344,7 @@ export function NavigationView(props: NavViewProps) {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed top-0 right-0 bottom-0 w-[276px] max-w-[85vw] winui-acrylic border-l border-black/[0.08] dark:border-white/[0.1]"
+              className="fixed top-0 right-0 bottom-0 w-[276px] max-w-[85vw] winui-sidebar border-l border-black/[0.08] dark:border-white/[0.1]"
             >
               <PaneContent {...props} isMobileDrawer />
             </m.aside>
@@ -361,6 +361,7 @@ interface CommandBarProps {
   searchInput: string;
   isDark: boolean;
   isRefreshing: boolean;
+  showProgress?: boolean;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   onSearchChange: (val: string) => void;
   onOpenMobileMenu: () => void;
@@ -374,6 +375,7 @@ export function TopCommandBar({
   searchInput,
   isDark,
   isRefreshing,
+  showProgress = true,
   searchInputRef,
   onSearchChange,
   onOpenMobileMenu,
@@ -383,6 +385,10 @@ export function TopCommandBar({
   const [scrollPct, setScrollPct] = useState(0);
 
   useEffect(() => {
+    if (!showProgress) {
+      setScrollPct(0);
+      return;
+    }
     const onScroll = () => {
       const total = document.documentElement.scrollHeight - window.innerHeight;
       if (total <= 0) {
@@ -394,7 +400,7 @@ export function TopCommandBar({
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [showProgress]);
 
   return (
     <header className="sticky top-0 z-20 winui-acrylic border-b border-black/[0.06] dark:border-white/[0.07]">
@@ -473,13 +479,15 @@ export function TopCommandBar({
         </div>
       </div>
 
-      {/* Razor-thin WinUI 3 Accent Reading Progress Line */}
-      <div aria-hidden="true" className="h-[2px] w-full bg-transparent">
-        <div
-          className="h-full bg-[#005FB8] dark:bg-[#60CDFF] transition-[width] duration-100 rounded-l-full"
-          style={{ width: `${scrollPct}%` }}
-        />
-      </div>
+      {/* Razor-thin WinUI 3 Accent Reading Progress Line (hidden on Home) */}
+      {showProgress && (
+        <div aria-hidden="true" className="h-[2px] w-full bg-transparent">
+          <div
+            className="h-full bg-[#005FB8] dark:bg-[#60CDFF] transition-[width] duration-100 rounded-l-full"
+            style={{ width: `${scrollPct}%` }}
+          />
+        </div>
+      )}
     </header>
   );
 }
