@@ -20,6 +20,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DATA_FILE = path.resolve(__dirname, 'data', 'news_data.json');
+const SOURCES_FILE = path.resolve(__dirname, 'shared', 'sources.json');
+const CACHE_FILE = path.resolve(__dirname, 'data', 'rss_cache.json');
 const PORT = Number(process.env.PORT) || 3000;
 
 interface RawDataset {
@@ -61,7 +63,74 @@ const PERSIAN_REGEX = /[\u0600-\u06FF]/;
 
 function readDataset(): RawDataset {
   const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-  return JSON.parse(raw) as RawDataset;
+  const dataset = JSON.parse(raw) as RawDataset;
+  try {
+    if (fs.existsSync(SOURCES_FILE)) {
+      const sharedSources = JSON.parse(fs.readFileSync(SOURCES_FILE, 'utf-8')) as FeedSource[];
+      if (Array.isArray(sharedSources) && sharedSources.length > 0) {
+        dataset.feedSources = sharedSources;
+      }
+    }
+  } catch {
+    // Fallback to dataset.feedSources if shared/sources.json is unreadable
+  }
+  return dataset;
+}
+
+interface DiskCachePayload {
+  updatedAt: string | null;
+  sourcesOnline: number;
+  liveArticles: Article[];
+  ogImageCache: Record<string, string | null>;
+  fullArticles: Record<string, { data: FullArticleResponse; cachedAt: number }>;
+}
+
+let diskSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function loadDiskCache(): void {
+  try {
+    if (!fs.existsSync(CACHE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8')) as Partial<DiskCachePayload>;
+    if (Array.isArray(raw.liveArticles)) {
+      cachedLiveArticles = raw.liveArticles.slice(0, 260);
+    }
+    if (typeof raw.updatedAt === 'string') lastRefreshIso = raw.updatedAt;
+    if (typeof raw.sourcesOnline === 'number') lastSourcesOnline = raw.sourcesOnline;
+    if (raw.ogImageCache && typeof raw.ogImageCache === 'object') {
+      for (const [k, v] of Object.entries(raw.ogImageCache)) {
+        ogImageCache.set(k, v);
+      }
+    }
+    if (raw.fullArticles && typeof raw.fullArticles === 'object') {
+      const now = Date.now();
+      for (const [k, v] of Object.entries(raw.fullArticles)) {
+        if (v && v.data && typeof v.cachedAt === 'number' && now - v.cachedAt < FULL_ARTICLE_CACHE_TTL_MS * 12) {
+          fullArticleCache.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupted cache file
+  }
+}
+
+function scheduleDiskCacheSave(): void {
+  if (diskSaveTimer) return;
+  diskSaveTimer = setTimeout(() => {
+    diskSaveTimer = null;
+    try {
+      const payload: DiskCachePayload = {
+        updatedAt: lastRefreshIso,
+        sourcesOnline: lastSourcesOnline,
+        liveArticles: cachedLiveArticles.slice(0, 260),
+        ogImageCache: Object.fromEntries(Array.from(ogImageCache.entries()).slice(-300)),
+        fullArticles: Object.fromEntries(Array.from(fullArticleCache.entries()).slice(-80)),
+      };
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(payload), 'utf-8');
+    } catch {
+      // Ignore write failures in read-only environments
+    }
+  }, 800);
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -406,6 +475,7 @@ async function enrichMissingArticleImages(allowedHosts: Set<string>): Promise<vo
     }
 
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    scheduleDiskCacheSave();
   } finally {
     enrichInFlight = false;
   }
@@ -545,6 +615,7 @@ async function syncPersianFeeds(): Promise<RefreshResponse> {
 
     lastRefreshIso = new Date().toISOString();
     lastSourcesOnline = sourcesSucceeded;
+    scheduleDiskCacheSave();
 
     return {
       addedCount,
@@ -762,6 +833,7 @@ async function startServer() {
         if (oldestKey) fullArticleCache.delete(oldestKey);
       }
       fullArticleCache.set(cacheKey, { data: payload, cachedAt: Date.now() });
+      scheduleDiskCacheSave();
 
       res.json(payload);
     } catch {
@@ -783,17 +855,31 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets'), {
+      maxAge: '7d',
+      etag: true,
+    }));
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use('/assets', express.static(path.join(distDir, 'assets'), {
+      maxAge: '365d',
+      immutable: true,
+    }));
+    app.use('/src/assets', express.static(path.join(distDir, 'src/assets'), {
+      maxAge: '30d',
+      etag: true,
+    }));
+    app.use(express.static(distDir, { maxAge: '1h' }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
+  loadDiskCache();
+
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DidebanTech server running on http://0.0.0.0:${PORT}`);
+    console.log(`DidebanTech server running on http://0.0.0.0:${PORT} (cached=${cachedLiveArticles.length})`);
     syncPersianFeeds()
       .then((r) => {
         console.log(

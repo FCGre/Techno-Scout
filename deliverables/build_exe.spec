@@ -8,6 +8,7 @@ certifi_datas = collect_data_files('certifi')
 
 datas = [
     ('news_data.json', '.'),
+    ('sources.json', '.'),
     ('dist_web', 'dist_web'),
 ] + webview_datas + certifi_datas
 

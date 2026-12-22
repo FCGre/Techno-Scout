@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export const DEFAULT_ARTICLE_COVER = '/src/assets/images/dideban_tech_fallback_1797885845340.jpg';
+export const DEFAULT_ARTICLE_COVER = '/src/assets/images/dideban_tech_fallback_1797885845340.webp';
 
 interface EditorialImageProps {
   src?: string;

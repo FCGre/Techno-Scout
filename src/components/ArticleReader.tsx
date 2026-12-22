@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bookmark,
   Check,
   Columns2,
@@ -17,6 +18,8 @@ import {
   Sun,
 } from 'lucide-react';
 import type { Article, ArticleBlock, FullArticleResponse } from '../../shared/types.ts';
+import { formatRelativeTimeFa, toFaNum } from '../utils/format.ts';
+import type { ReadingWidth } from '../utils/storage.ts';
 import { EditorialImage } from './EditorialImage.tsx';
 import { SourceLogo } from './SourceLogo.tsx';
 
@@ -24,16 +27,18 @@ interface ArticleReaderProps {
   article: Article | null;
   isBookmarked: boolean;
   isDark: boolean;
+  fontScale: number;
+  readingWidth: ReadingWidth;
   hasPrev: boolean;
   hasNext: boolean;
   onClose: () => void;
   onToggleBookmark: (id: string) => void;
   onToggleTheme: () => void;
+  onSetFontScale: (updater: number | ((prev: number) => number)) => void;
+  onSetReadingWidth: (width: ReadingWidth) => void;
   onPrev: () => void;
   onNext: () => void;
 }
-
-type ReadingWidth = 'standard' | 'wide' | 'full';
 
 const WIDTH_CLASS: Record<ReadingWidth, string> = {
   standard: 'max-w-[740px]',
@@ -47,27 +52,25 @@ const WIDTH_LABEL: Record<ReadingWidth, string> = {
   full: 'تمام‌عرض',
 };
 
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-function toFaNum(num: number): string {
-  return String(num).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
-}
-
 export function ArticleReader({
   article,
   isBookmarked,
   isDark,
+  fontScale,
+  readingWidth,
   hasPrev,
   hasNext,
   onClose,
   onToggleBookmark,
   onToggleTheme,
+  onSetFontScale,
+  onSetReadingWidth,
   onPrev,
   onNext,
 }: ArticleReaderProps) {
-  const [fontScale, setFontScale] = useState(18);
-  const [readingWidth, setReadingWidth] = useState<ReadingWidth>('standard');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [showReaderTop, setShowReaderTop] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const [loadingFull, setLoadingFull] = useState(false);
@@ -126,19 +129,22 @@ export function ArticleReader({
     };
   }, [article?.id]);
 
-  // Keyboard shortcuts: Esc closes, ArrowRight/ArrowLeft navigates
+  // Keyboard shortcuts: Esc closes, ArrowRight/ArrowLeft and K/J navigate
   useEffect(() => {
     if (!article) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
       if (e.key === 'Escape') {
         if (document.fullscreenElement) {
           void document.exitFullscreen?.();
         } else {
           onClose();
         }
-      } else if (e.key === 'ArrowLeft' && hasNext && !e.metaKey && !e.ctrlKey) {
+      } else if ((e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') && hasNext && !e.metaKey && !e.ctrlKey && !e.altKey) {
         onNext();
-      } else if (e.key === 'ArrowRight' && hasPrev && !e.metaKey && !e.ctrlKey) {
+      } else if ((e.key === 'ArrowRight' || e.key.toLowerCase() === 'k') && hasPrev && !e.metaKey && !e.ctrlKey && !e.altKey) {
         onPrev();
       }
     };
@@ -167,14 +173,13 @@ export function ArticleReader({
 
   const handleToggleFullscreen = async () => {
     if (!document.fullscreenElement) {
-      setReadingWidth((w) => (w === 'standard' ? 'wide' : w));
+      if (readingWidth === 'standard') onSetReadingWidth('wide');
       try {
         await (overlayRef.current ?? document.documentElement).requestFullscreen?.();
         setIsFullscreen(true);
       } catch {
-        // Inside sandboxed iframes native fullscreen may be restricted; expand visually
         setIsFullscreen((v) => !v);
-        setReadingWidth((w) => (w === 'full' ? 'standard' : 'full'));
+        onSetReadingWidth(readingWidth === 'full' ? 'standard' : 'full');
       }
     } else {
       try {
@@ -187,14 +192,15 @@ export function ArticleReader({
   };
 
   const cycleWidth = () => {
-    setReadingWidth((prev) =>
-      prev === 'standard' ? 'wide' : prev === 'wide' ? 'full' : 'standard'
+    onSetReadingWidth(
+      readingWidth === 'standard' ? 'wide' : readingWidth === 'wide' ? 'full' : 'standard'
     );
   };
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    setShowReaderTop(el.scrollTop > 420);
     const total = el.scrollHeight - el.clientHeight;
     if (total <= 0) {
       setScrollProgress(100);
@@ -233,7 +239,7 @@ export function ArticleReader({
   return (
     <AnimatePresence>
       {article && (
-        <motion.div
+        <m.div
           ref={overlayRef}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -292,7 +298,7 @@ export function ArticleReader({
                 <div className="hidden sm:flex items-center winui-control rounded-[4px] h-9 px-0.5">
                   <button
                     type="button"
-                    onClick={() => setFontScale((s) => Math.max(15, s - 1))}
+                    onClick={() => onSetFontScale((s) => Math.max(15, s - 1))}
                     aria-label="کوچک کردن اندازه متن"
                     className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#1A1A1A] dark:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
                   >
@@ -303,7 +309,7 @@ export function ArticleReader({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setFontScale((s) => Math.min(26, s + 1))}
+                    onClick={() => onSetFontScale((s) => Math.min(26, s + 1))}
                     aria-label="بزرگ کردن اندازه متن"
                     className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#1A1A1A] dark:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
                   >
@@ -396,11 +402,11 @@ export function ArticleReader({
             onScroll={handleScroll}
             className="flex-1 overflow-y-auto no-scrollbar"
           >
-            <motion.article
+            <m.article
               key={article.id}
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               className={`mx-auto px-4 sm:px-8 lg:px-10 py-8 sm:py-12 transition-[max-width] duration-200 ${WIDTH_CLASS[readingWidth]}`}
             >
               {/* Meta Strip */}
@@ -416,7 +422,7 @@ export function ArticleReader({
                   <span>{article.source}</span>
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>{article.jalaliDate}</span>
+                <span>{formatRelativeTimeFa(article.publishedAt, article.jalaliDate)}</span>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">{toFaNum(effectiveReadTime)} دقیقه مطالعه</span>
                 {fullData?.fetchedFull && fullData.wordCount > 0 && (
@@ -541,7 +547,7 @@ export function ArticleReader({
                 <span className="text-xs text-[#5C5C5C] dark:text-[#A8A8A8]">اندازه متن:</span>
                 <button
                   type="button"
-                  onClick={() => setFontScale((s) => Math.max(15, s - 1))}
+                  onClick={() => onSetFontScale((s) => Math.max(15, s - 1))}
                   className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center text-[#1A1A1A] dark:text-white"
                   aria-label="کوچک کردن متن"
                 >
@@ -552,7 +558,7 @@ export function ArticleReader({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setFontScale((s) => Math.min(26, s + 1))}
+                  onClick={() => onSetFontScale((s) => Math.min(26, s + 1))}
                   className="winui-control w-9 h-9 rounded-[4px] flex items-center justify-center text-[#1A1A1A] dark:text-white"
                   aria-label="بزرگ کردن متن"
                 >
@@ -629,9 +635,28 @@ export function ArticleReader({
                   <ArrowLeft className="w-4 h-4 text-[#005FB8] dark:text-[#60CDFF]" aria-hidden="true" />
                 </button>
               </nav>
-            </motion.article>
+            </m.article>
           </div>
-        </motion.div>
+
+          {/* Flat 2D Scroll-to-Top Button inside Reader */}
+          <AnimatePresence>
+            {showReaderTop && (
+              <m.button
+                type="button"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.14 }}
+                onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                aria-label="بازگشت به ابتدای مقاله"
+                title="بازگشت به ابتدای مقاله"
+                className="winui-control fixed bottom-5 left-5 z-[55] w-10 h-10 rounded-[6px] inline-flex items-center justify-center text-[#005FB8] dark:text-[#60CDFF] cursor-pointer"
+              >
+                <ArrowUp className="w-4 h-4" aria-hidden="true" />
+              </m.button>
+            )}
+          </AnimatePresence>
+        </m.div>
       )}
     </AnimatePresence>
   );

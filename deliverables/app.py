@@ -83,6 +83,27 @@ def find_data_file() -> Path:
     return candidates[0]
 
 
+def find_sources_file() -> Optional[Path]:
+    candidates = [
+        resource_path("sources.json"),
+        Path(__file__).resolve().parent / "sources.json",
+        Path(__file__).resolve().parent.parent / "shared" / "sources.json",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def get_cache_file() -> Path:
+    cache_dir = Path.home() / ".didebantech"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        return cache_dir / "rss_cache.json"
+    except Exception:
+        return Path(__file__).resolve().parent / "rss_cache.json"
+
+
 # ---------------------------------------------------------------------------
 # ثابت‌ها و تنظیمات دسته‌بندی فارسی
 # ---------------------------------------------------------------------------
@@ -559,8 +580,10 @@ def parse_pubdate_iso(raw: str) -> str:
 # لایه داده درون‌حافظه‌ای و همگام‌سازی موازی
 # ---------------------------------------------------------------------------
 class NewsStore:
-    def __init__(self, data_file: Path) -> None:
+    def __init__(self, data_file: Path, sources_file: Optional[Path] = None, cache_file: Optional[Path] = None) -> None:
         self.data_file = data_file
+        self.sources_file = sources_file
+        self.cache_file = cache_file
         self.lock = threading.Lock()
         self.live_articles: List[Dict[str, Any]] = []
         self.last_refresh_iso: Optional[str] = None
@@ -569,9 +592,61 @@ class NewsStore:
         self.full_article_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
         self._refresh_in_progress = False
         self._enrich_in_progress = False
+        self._load_disk_cache()
+
+    def _load_disk_cache(self) -> None:
+        if not self.cache_file or not self.cache_file.is_file():
+            return
+        try:
+            raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
+            if isinstance(raw.get("liveArticles"), list):
+                self.live_articles = raw["liveArticles"][:260]
+            if isinstance(raw.get("updatedAt"), str):
+                self.last_refresh_iso = raw["updatedAt"]
+            if isinstance(raw.get("sourcesOnline"), int):
+                self.sources_online = raw["sourcesOnline"]
+            if isinstance(raw.get("ogImageCache"), dict):
+                self.og_image_cache = dict(raw["ogImageCache"])
+            now = time.time()
+            full_raw = raw.get("fullArticles")
+            if isinstance(full_raw, dict):
+                for url, entry in full_raw.items():
+                    if isinstance(entry, dict) and isinstance(entry.get("data"), dict):
+                        ts = float(entry.get("cachedAt", 0))
+                        if now - ts < 21600:
+                            self.full_article_cache[url] = (ts, entry["data"])
+        except Exception:
+            return
+
+    def _save_disk_cache(self) -> None:
+        if not self.cache_file:
+            return
+        try:
+            with self.lock:
+                payload = {
+                    "updatedAt": self.last_refresh_iso,
+                    "sourcesOnline": self.sources_online,
+                    "liveArticles": self.live_articles[:260],
+                    "ogImageCache": dict(list(self.og_image_cache.items())[-300:]),
+                    "fullArticles": {
+                        k: {"cachedAt": v[0], "data": v[1]}
+                        for k, v in list(self.full_article_cache.items())[-80:]
+                    },
+                }
+            self.cache_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            return
 
     def read_dataset(self) -> Dict[str, Any]:
-        return json.loads(self.data_file.read_text(encoding="utf-8"))
+        dataset = json.loads(self.data_file.read_text(encoding="utf-8"))
+        if self.sources_file and self.sources_file.is_file():
+            try:
+                shared = json.loads(self.sources_file.read_text(encoding="utf-8"))
+                if isinstance(shared, list) and shared:
+                    dataset["feedSources"] = shared
+            except Exception:
+                pass
+        return dataset
 
     def get_merged_articles(self, dataset: Dict[str, Any]) -> List[Dict[str, Any]]:
         seen: Set[str] = set()
@@ -669,6 +744,7 @@ class NewsStore:
                 updated_at = self.last_refresh_iso
 
             allowed_hosts = get_allowed_hosts(dataset)
+            self._save_disk_cache()
             threading.Thread(target=self._enrich_images, args=(allowed_hosts,), daemon=True).start()
 
             return {
@@ -716,6 +792,7 @@ class NewsStore:
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
                 list(pool.map(fetch_one, targets))
+            self._save_disk_cache()
         finally:
             with self.lock:
                 self._enrich_in_progress = False
@@ -763,6 +840,7 @@ class NewsStore:
                     oldest = next(iter(self.full_article_cache))
                     self.full_article_cache.pop(oldest, None)
                 self.full_article_cache[valid_url] = (now, payload)
+            self._save_disk_cache()
             return 200, payload
         except Exception:
             return 200, {
@@ -900,9 +978,19 @@ def make_handler(store: NewsStore, dist_dir: Path):
             if not mime_type:
                 mime_type = "application/octet-stream"
             data = candidate.read_bytes()
+            suffix = candidate.suffix.lower()
+            if "/assets/" in candidate.as_posix():
+                cache_hdr = "public, max-age=31536000, immutable"
+            elif suffix in {".webp", ".png", ".jpg", ".jpeg", ".ico", ".woff2", ".woff"}:
+                cache_hdr = "public, max-age=604800"
+            elif suffix == ".html":
+                cache_hdr = "no-cache"
+            else:
+                cache_hdr = "public, max-age=3600"
             self.send_response(200)
             self.send_header("Content-Type", mime_type)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache_hdr)
             self.end_headers()
             self.wfile.write(data)
 
@@ -919,10 +1007,13 @@ def main() -> None:
     mimetypes.add_type("application/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
     mimetypes.add_type("image/webp", ".webp")
+    mimetypes.add_type("font/woff2", ".woff2")
 
     dist_dir = find_web_dist_dir()
     data_file = find_data_file()
-    store = NewsStore(data_file)
+    sources_file = find_sources_file()
+    cache_file = get_cache_file()
+    store = NewsStore(data_file, sources_file=sources_file, cache_file=cache_file)
 
     port = pick_free_port()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(store, dist_dir))

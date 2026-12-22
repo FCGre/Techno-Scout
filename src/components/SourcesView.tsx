@@ -1,6 +1,7 @@
-import { motion } from 'framer-motion';
+import { m } from 'framer-motion';
 import { ArrowLeft, ExternalLink, Globe } from 'lucide-react';
 import type { CategoryId, FeedSource } from '../../shared/types.ts';
+import { toFaNum } from '../utils/format.ts';
 import { SourceLogo } from './SourceLogo.tsx';
 
 interface SourcesViewProps {
@@ -17,14 +18,9 @@ const CATEGORY_LABEL: Record<Exclude<CategoryId, 'all'>, string> = {
   cloud: 'ابری و آی‌تی',
 };
 
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-function toFaNum(num: number): string {
-  return String(num).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
-}
-
 export function SourcesView({ sources, bySource, onFilterBySource }: SourcesViewProps) {
   return (
-    <motion.section
+    <m.section
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
@@ -62,7 +58,7 @@ export function SourcesView({ sources, bySource, onFilterBySource }: SourcesView
           const safeWebsite = src.website.startsWith('https://') ? src.website : undefined;
 
           return (
-            <motion.article
+            <m.article
               key={src.id}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -113,10 +109,10 @@ export function SourcesView({ sources, bySource, onFilterBySource }: SourcesView
                   </a>
                 )}
               </div>
-            </motion.article>
+            </m.article>
           );
         })}
       </div>
-    </motion.section>
+    </m.section>
   );
 }

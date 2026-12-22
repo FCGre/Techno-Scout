@@ -1,0 +1,90 @@
+[
+  {
+    "id": "zoomit",
+    "name": "زومیت",
+    "category": "hardware",
+    "url": "https://www.zoomit.ir/feed/",
+    "website": "https://www.zoomit.ir",
+    "description": "مرجع فارسی اخبار فناوری، هوش مصنوعی، سخت‌افزار و بررسی‌های تخصصی"
+  },
+  {
+    "id": "digiato",
+    "name": "دیجیاتو",
+    "category": "ai",
+    "url": "https://digiato.com/feed",
+    "website": "https://digiato.com",
+    "description": "پوشش روزانه اخبار تکنولوژی، هوش مصنوعی، استارتاپ‌ها و علوم کامپیوتر"
+  },
+  {
+    "id": "quera",
+    "name": "کوئرا بلاگ",
+    "category": "programming",
+    "url": "https://quera.org/blog/feed/",
+    "website": "https://quera.org/blog",
+    "description": "مقالات و اخبار تخصصی برنامه‌نویسی، پایتون، الگوریتم و مهندسی نرم‌افزار"
+  },
+  {
+    "id": "itresan",
+    "name": "آی‌تی‌رسان",
+    "category": "hardware",
+    "url": "https://itresan.com/feed/",
+    "website": "https://itresan.com",
+    "description": "اخبار و تحلیل‌های دنیای فناوری اطلاعات، سیستم‌عامل‌ها و گجت‌ها"
+  },
+  {
+    "id": "toranji",
+    "name": "ترنجی",
+    "category": "hardware",
+    "url": "https://toranji.ir/feed/",
+    "website": "https://toranji.ir",
+    "description": "تازه‌ترین اخبار پردازنده‌ها، تلفن‌های هوشمند و محصولات دیجیتال"
+  },
+  {
+    "id": "sakhtafzarmag",
+    "name": "سخت‌افزارمگ",
+    "category": "hardware",
+    "url": "https://www.sakhtafzarmag.com/feed",
+    "website": "https://www.sakhtafzarmag.com",
+    "description": "مرجع تخصصی سخت‌افزار کامپیوتر، کارت گرافیک، مادربرد و بنچمارک‌ها"
+  },
+  {
+    "id": "gadgetnews",
+    "name": "گجت‌نیوز",
+    "category": "ai",
+    "url": "https://gadgetnews.net/feed/",
+    "website": "https://gadgetnews.net",
+    "description": "پوشش سریع تازه‌ترین رویدادهای فناوری، هوش مصنوعی و اینترنت"
+  },
+  {
+    "id": "peivast",
+    "name": "پیوست",
+    "category": "cloud",
+    "url": "https://peivast.com/feed/",
+    "website": "https://peivast.com",
+    "description": "رسانه تخصصی اقتصاد دیجیتال، امنیت سایبری و تحول فناوری اطلاعات"
+  },
+  {
+    "id": "itiran",
+    "name": "آی‌تی‌ایران",
+    "category": "cloud",
+    "url": "https://www.itiran.com/feed/",
+    "website": "https://www.itiran.com",
+    "description": "تحلیل و گزارش‌های دنیای آی‌تی، رایانش ابری و کسب‌وکارهای آنلاین"
+  },
+  {
+    "id": "zoomtech",
+    "name": "زوم‌تک",
+    "category": "programming",
+    "url": "https://zoomtech.org/feed/",
+    "website": "https://zoomtech.org",
+    "description": "اخبار و آموزش‌های نرم‌افزار، برنامه‌نویسی، اپلیکیشن‌ها و سیستم‌عامل"
+  },
+  {
+    "id": "techrato",
+    "name": "تک‌را",
+    "category": "cybersecurity",
+    "url": "https://techrato.com/feed/",
+    "website": "https://techrato.com",
+    "description": "اخبار روز امنیت سایبری، هوش مصنوعی، شبکه و ترفندهای کامپیوتر"
+  }
+]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import {
   Bookmark,
   ChevronDown,
@@ -10,11 +10,13 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Settings,
   Sparkles,
   Sun,
   X,
 } from 'lucide-react';
 import type { FeedSource } from '../../shared/types.ts';
+import { toFaNum } from '../utils/format.ts';
 import { SourceLogo } from './SourceLogo.tsx';
 
 export type NavSection = 'home' | 'ai' | 'programming' | 'sources' | 'saved';
@@ -37,6 +39,7 @@ interface NavViewProps {
   onFilterBySource: (sourceId: string) => void;
   onToggleTheme: () => void;
   onRefresh: () => void;
+  onOpenSettings: () => void;
 }
 
 const PRIMARY_ITEMS: Array<{
@@ -50,11 +53,6 @@ const PRIMARY_ITEMS: Array<{
   { id: 'sources', label: 'منابع فارسی', icon: Globe },
   { id: 'saved', label: 'نشان‌شده‌ها', icon: Bookmark },
 ];
-
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-function toFaNum(num: number): string {
-  return String(num).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
-}
 
 function PaneContent({
   activeSection,
@@ -73,6 +71,7 @@ function PaneContent({
   onFilterBySource,
   onToggleTheme,
   onRefresh,
+  onOpenSettings,
   isMobileDrawer,
 }: NavViewProps & { isMobileDrawer?: boolean }) {
   const [sourcesOpen, setSourcesOpen] = useState(true);
@@ -142,7 +141,7 @@ function PaneContent({
             >
               {/* Signature WinUI 3 3px Accent Selection Pill */}
               {isActive && (
-                <motion.span
+                <m.span
                   layoutId={isMobileDrawer ? 'winui-nav-pill-mobile' : 'winui-nav-pill-desktop'}
                   transition={{ type: 'spring', stiffness: 520, damping: 38 }}
                   className="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-full bg-[#005FB8] dark:bg-[#60CDFF]"
@@ -190,7 +189,7 @@ function PaneContent({
 
           <AnimatePresence initial={false}>
             {sourcesOpen && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
@@ -218,7 +217,7 @@ function PaneContent({
                         <span className="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-3.5 rounded-full bg-[#005FB8] dark:bg-[#60CDFF]" />
                       )}
                       <span className="flex items-center gap-2 min-w-0">
-                        <SourceLogo sourceId={src.id} name={src.name} size="sm" />
+                        <SourceLogo sourceId={src.id} name={src.name} size="xs" />
                         <span className="truncate">{src.name}</span>
                       </span>
                       <span className="text-[11px] font-mono tabular-nums text-[#707070] dark:text-[#909090] shrink-0 mr-2">
@@ -227,7 +226,7 @@ function PaneContent({
                     </button>
                   );
                 })}
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </div>
@@ -273,6 +272,21 @@ function PaneContent({
             <span className="text-[13px]">{isDark ? 'حالت روشن' : 'حالت تیره'}</span>
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSettings();
+            if (isMobileDrawer) onCloseMobile();
+          }}
+          title="تنظیمات و پشتیبان‌گیری"
+          className={`w-full h-9 rounded-[5px] flex items-center text-[#3A3A3A] dark:text-[#D4D4D4] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer ${
+            showLabels ? 'px-3 gap-3' : 'justify-center'
+          }`}
+        >
+          <Settings className="w-4 h-4 shrink-0 text-[#5C5C5C] dark:text-[#B4B4B4]" aria-hidden="true" />
+          {showLabels && <span className="text-[13px]">تنظیمات و خروجی</span>}
+        </button>
       </div>
     </div>
   );
@@ -294,7 +308,7 @@ export function NavigationView(props: NavViewProps) {
       <AnimatePresence>
         {props.mobileOpen && (
           <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="منوی ناوبری">
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -302,15 +316,15 @@ export function NavigationView(props: NavViewProps) {
               onClick={props.onCloseMobile}
               className="fixed inset-0 bg-black/45"
             />
-            <motion.aside
+            <m.aside
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed top-0 right-0 bottom-0 w-[276px] max-w-[85vw] winui-acrylic border-l border-black/[0.08] dark:border-white/[0.1] shadow-2xl"
+              className="fixed top-0 right-0 bottom-0 w-[276px] max-w-[85vw] winui-acrylic border-l border-black/[0.08] dark:border-white/[0.1]"
             >
               <PaneContent {...props} isMobileDrawer />
-            </motion.aside>
+            </m.aside>
           </div>
         )}
       </AnimatePresence>

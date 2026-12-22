@@ -13,5 +13,7 @@ deliverables/dist/
 deliverables/build/
 deliverables/dist_web/
 deliverables/news_data.json
+deliverables/sources.json
+data/rss_cache.json
 
 

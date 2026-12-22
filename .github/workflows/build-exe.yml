@@ -37,7 +37,12 @@ jobs:
           package-manager-cache: false
 
       - name: Install frontend dependencies
-        run: npm install --legacy-peer-deps --no-audit --no-fund
+        run: npm install --no-audit --no-fund
+
+      - name: Run TypeScript lint and unit tests
+        run: |
+          npm run lint
+          npm test
 
       - name: Build WinUI 3 UI
         run: npm run build
@@ -54,6 +59,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r deliverables/requirements.txt
 
+      - name: Run Python unit tests
+        run: python -m unittest discover -s deliverables/tests -v
+
       - name: Bundle compiled WinUI 3 UI and latest Persian dataset
         shell: pwsh
         run: |
@@ -66,6 +74,7 @@ jobs:
           }
           Copy-Item -Path "dist" -Destination "deliverables/dist_web" -Recurse -Force
           Copy-Item -Path "data/news_data.json" -Destination "deliverables/news_data.json" -Force
+          Copy-Item -Path "shared/sources.json" -Destination "deliverables/sources.json" -Force
 
       - name: Build single-file executable with PyInstaller
         working-directory: deliverables
