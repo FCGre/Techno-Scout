@@ -2,7 +2,7 @@
 chcp 65001 > nul
 echo [1/4] Building WinUI 3 frontend...
 pushd ..
-call npm install --no-audit --no-fund
+call npm install --legacy-peer-deps --no-audit --no-fund
 call npm run build
 popd
 

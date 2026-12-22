@@ -36,15 +36,16 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
-      - name: Install frontend dependencies and build WinUI 3 UI
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
+      - name: Install frontend dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Set up Python 3.11
+      - name: Build WinUI 3 UI
+        run: npm run build
+
+      - name: Set up Python 3.15
         uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.15'
           cache: 'pip'
           cache-dependency-path: deliverables/requirements.txt
 
