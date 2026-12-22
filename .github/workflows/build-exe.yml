@@ -92,7 +92,7 @@ jobs:
           Write-Host ("Built successfully: {0} ({1:N2} MB)" -f $exe, $size)
 
       - name: Upload DidebanTech.exe artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: DidebanTech-Windows-EXE
           path: deliverables/dist/DidebanTech.exe
