@@ -1,5 +1,5 @@
 pywebview>=6.2.1
 feedparser>=6.0.10
-requests>=2.31.0
+requests>=2.34.2
 certifi>=2026.11.20
 pyinstaller>=6.5.0
