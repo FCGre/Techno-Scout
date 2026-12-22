@@ -136,8 +136,8 @@ function PaneContent({
                 showLabels ? 'px-3 gap-3 justify-between' : 'justify-center px-0'
               } ${
                 isActive
-                  ? 'bg-white/85 dark:bg-white/[0.085] text-[#1A1A1A] dark:text-white font-semibold border border-black/[0.05] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
-                  : 'text-[#3A3A3A] dark:text-[#D4D4D4] hover:bg-black/[0.035] dark:hover:bg-white/[0.055] border border-transparent font-normal'
+                  ? 'bg-white/95 dark:bg-white/[0.08] text-[#1A1A1A] dark:text-white font-semibold border border-black/[0.09] dark:border-white/[0.11]'
+                  : 'text-[#3A3A3A] dark:text-[#D4D4D4] hover:bg-black/[0.04] dark:hover:bg-white/[0.055] border border-transparent font-normal'
               }`}
             >
               {/* Signature WinUI 3 3px Accent Selection Pill */}

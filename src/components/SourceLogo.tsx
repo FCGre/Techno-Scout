@@ -17,7 +17,7 @@ const SOURCE_LOGO_MAP: Record<string, string> = {
 interface SourceLogoProps {
   sourceId: string;
   name: string;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
   className?: string;
 }
 
@@ -26,15 +26,17 @@ export function SourceLogo({ sourceId, name, size = 'md', className = '' }: Sour
   const logoSrc = SOURCE_LOGO_MAP[sourceId];
 
   const boxClass =
-    size === 'sm'
-      ? 'w-5 h-5 rounded-[5px] p-[2px]'
+    size === 'xs'
+      ? 'w-4 h-4 rounded-[3px] p-[1px]'
+      : size === 'sm'
+      ? 'w-[18px] h-[18px] rounded-[4px] p-[1.5px]'
       : 'w-11 h-11 rounded-[8px] p-1.5';
 
   if (!logoSrc || failed) {
     return (
       <div
         className={`${boxClass} bg-[#005FB8]/12 dark:bg-[#60CDFF]/15 text-[#005FB8] dark:text-[#60CDFF] flex items-center justify-center shrink-0 font-display leading-none ${
-          size === 'sm' ? 'text-[11px]' : 'text-xl'
+          size === 'md' ? 'text-xl' : 'text-[10px]'
         } ${className}`}
         aria-hidden="true"
       >
@@ -45,7 +47,7 @@ export function SourceLogo({ sourceId, name, size = 'md', className = '' }: Sour
 
   return (
     <div
-      className={`${boxClass} bg-white dark:bg-[#F5F7FA] border border-black/[0.08] dark:border-white/[0.2] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center shrink-0 overflow-hidden ${className}`}
+      className={`${boxClass} bg-white dark:bg-[#F5F7FA] border border-black/[0.1] dark:border-white/[0.2] flex items-center justify-center shrink-0 overflow-hidden ${className}`}
     >
       <img
         src={logoSrc}

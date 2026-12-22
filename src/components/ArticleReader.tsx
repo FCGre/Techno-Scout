@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { Article, ArticleBlock, FullArticleResponse } from '../../shared/types.ts';
 import { EditorialImage } from './EditorialImage.tsx';
+import { SourceLogo } from './SourceLogo.tsx';
 
 interface ArticleReaderProps {
   article: Article | null;
@@ -408,7 +409,12 @@ export function ArticleReader({
                   {article.categoryLabel}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[#1A1A1A] dark:text-white">{article.source}</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1A1A] dark:text-white">
+                  {article.sourceId && (
+                    <SourceLogo sourceId={article.sourceId} name={article.source} size="sm" />
+                  )}
+                  <span>{article.source}</span>
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{article.jalaliDate}</span>
                 <span aria-hidden="true">·</span>

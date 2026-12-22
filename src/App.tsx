@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Bookmark, BookOpen, RefreshCw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, BookOpen, RefreshCw, X } from 'lucide-react';
 import type {
   Article,
   CategoryId,
@@ -16,6 +16,7 @@ import type {
 } from '../shared/types.ts';
 import { NavigationView, TopCommandBar, type NavSection } from './components/Header.tsx';
 import { EditorialImage } from './components/EditorialImage.tsx';
+import { SourceLogo } from './components/SourceLogo.tsx';
 import { ArticleReader } from './components/ArticleReader.tsx';
 import { SourcesView } from './components/SourcesView.tsx';
 
@@ -68,6 +69,7 @@ export default function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +133,15 @@ export default function App() {
     const t = window.setTimeout(() => setDebouncedQuery(searchInput.trim()), 260);
     return () => window.clearTimeout(t);
   }, [searchInput]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowScrollTop(window.scrollY > 520);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const showNotice = useCallback((text: string) => {
     setNotice(text);
@@ -304,12 +315,12 @@ export default function App() {
     category === 'all' &&
     !selectedSourceId &&
     debouncedQuery === '' &&
-    articles.length >= 8;
+    articles.length >= 10;
 
   const leadArticle = isFrontPage ? articles[0] : null;
-  const briefsRail = isFrontPage ? articles.slice(1, 5) : [];
-  const spotlightTrio = isFrontPage ? articles.slice(5, 8) : [];
-  const archiveArticles = isFrontPage ? articles.slice(8) : articles;
+  const briefsRail = isFrontPage ? articles.slice(1, 6) : [];
+  const spotlightTrio = isFrontPage ? articles.slice(6, 9) : [];
+  const archiveArticles = isFrontPage ? articles.slice(9) : articles;
 
   const categoryBreakdown = useMemo(() => {
     const items = categories.filter((c) => c.id !== 'all') as Array<{
@@ -416,8 +427,8 @@ export default function App() {
                             }}
                             className={`relative px-3.5 h-9 rounded-[5px] text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                               active
-                                ? 'font-semibold text-[#1A1A1A] dark:text-white bg-white/80 dark:bg-white/[0.08] shadow-xs border border-black/[0.05] dark:border-white/[0.08]'
-                                : 'font-normal text-[#5C5C5C] dark:text-[#B4B4B4] hover:text-[#1A1A1A] dark:hover:text-white hover:bg-black/[0.035] dark:hover:bg-white/[0.05]'
+                                ? 'font-semibold text-[#1A1A1A] dark:text-white bg-white/95 dark:bg-white/[0.08] border border-black/[0.09] dark:border-white/[0.11]'
+                                : 'font-normal text-[#5C5C5C] dark:text-[#B4B4B4] hover:text-[#1A1A1A] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] border border-transparent'
                             }`}
                           >
                             {cat.label}
@@ -456,9 +467,9 @@ export default function App() {
                         <div className="h-4 w-full rounded-[4px] bg-black/[0.04] dark:bg-white/[0.05] animate-pulse" />
                       </div>
                     </div>
-                    <div className="xl:col-span-4 winui-card rounded-[8px] p-4 space-y-3">
-                      {[1, 2, 3, 4].map((i) => (
-                        <div key={i} className="h-20 rounded-[6px] bg-black/[0.04] dark:bg-white/[0.05] animate-pulse" />
+                    <div className="xl:col-span-4 winui-card rounded-[10px] p-4 space-y-2.5">
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <div key={i} className="h-[92px] rounded-[8px] bg-black/[0.04] dark:bg-white/[0.05] animate-pulse" />
                       ))}
                     </div>
                   </div>
@@ -545,8 +556,15 @@ export default function App() {
 
                             <div className="p-5 sm:p-6 flex-1 flex flex-col">
                               <div className="flex flex-wrap items-center gap-2 text-[12px] mb-2.5 text-[#5C5C5C] dark:text-[#B4B4B4]">
-                                <span className="font-semibold text-[#1A1A1A] dark:text-white">
-                                  {leadArticle.source}
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1A1A] dark:text-white">
+                                  {leadArticle.sourceId && (
+                                    <SourceLogo
+                                      sourceId={leadArticle.sourceId}
+                                      name={leadArticle.source}
+                                      size="sm"
+                                    />
+                                  )}
+                                  <span>{leadArticle.source}</span>
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 <span>{leadArticle.jalaliDate}</span>
@@ -594,47 +612,103 @@ export default function App() {
                           </div>
                         </motion.article>
 
-                        {/* Hot Briefs Fluent List Card with Crisp Thumbnails (4 cols) */}
-                        <aside className="xl:col-span-4 winui-card rounded-[10px] p-4 sm:p-5 flex flex-col">
-                          <div className="pb-3 mb-2 border-b border-black/[0.06] dark:border-white/[0.07] flex items-baseline justify-between">
-                            <h2 className="font-display text-[22px] text-[#1A1A1A] dark:text-white">
-                              سرخط‌های داغ
-                            </h2>
-                            <span className="text-[11.5px] font-semibold text-[#005FB8] dark:text-[#60CDFF]">
-                              برگزیده امروز
+                        {/* Redesigned Hot Briefs Panel: 5 Dense Flat Tiles, Zero Dead Gaps, Unobstructed Thumbnails */}
+                        <aside className="xl:col-span-4 winui-card rounded-[10px] p-4 flex flex-col">
+                          <div className="pb-3 mb-3 border-b border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
+                            <div className="flex items-center gap-2">
+                              <span className="w-[3px] h-5 rounded-full bg-[#005FB8] dark:bg-[#60CDFF]" aria-hidden="true" />
+                              <h2 className="font-display text-[22px] leading-none text-[#1A1A1A] dark:text-white">
+                                سرخط‌های داغ
+                              </h2>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-[4px] border border-[#005FB8]/25 dark:border-[#60CDFF]/25 bg-[#005FB8]/8 dark:bg-[#60CDFF]/10 text-[11px] font-semibold text-[#005FB8] dark:text-[#60CDFF] tabular-nums">
+                              {toFaNum(briefsRail.length)} خبر برگزیده
                             </span>
                           </div>
 
-                          <ol className="flex-1 flex flex-col justify-between divide-y divide-black/[0.05] dark:divide-white/[0.06]">
-                            {briefsRail.map((item, idx) => (
-                              <li key={item.id} className="py-2.5 first:pt-1 last:pb-0">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedArticle(item)}
-                                  className="group w-full text-right flex items-start gap-3 p-2 -mx-2 rounded-[7px] hover:bg-black/[0.032] dark:hover:bg-white/[0.055] transition-colors cursor-pointer"
+                          <ol className="flex flex-col gap-2">
+                            {briefsRail.map((item, idx) => {
+                              const saved = bookmarks.includes(item.id);
+                              return (
+                                <li
+                                  key={item.id}
+                                  className="group rounded-[8px] border border-black/[0.06] dark:border-white/[0.07] bg-black/[0.015] dark:bg-white/[0.025] hover:bg-white dark:hover:bg-white/[0.06] hover:border-[#005FB8]/30 dark:hover:border-[#60CDFF]/32 transition-colors p-2.5 flex flex-col gap-1.5"
                                 >
-                                  <div className="relative w-16 h-16 rounded-[6px] overflow-hidden bg-[#0F172A] shrink-0">
-                                    <EditorialImage
-                                      src={item.imageUrl}
-                                      alt={item.title}
-                                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                    />
-                                    <span className="absolute top-1 right-1 w-5 h-5 rounded-[4px] bg-[#005FB8] dark:bg-[#60CDFF] text-white dark:text-[#0B1220] font-display text-[13px] leading-none flex items-center justify-center shadow-xs">
-                                      {toFaNum(idx + 1)}
-                                    </span>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-[#5C5C5C] dark:text-[#A8A8A8]">
+                                      <span className="font-mono font-bold tabular-nums text-[#005FB8] dark:text-[#60CDFF] bg-[#005FB8]/10 dark:bg-[#60CDFF]/12 px-1.5 py-[1px] rounded-[3px] shrink-0">
+                                        {toFaNum(idx + 1).padStart(2, '۰')}
+                                      </span>
+                                      <span className="font-semibold text-[#1A1A1A] dark:text-[#EAEAEA] shrink-0">
+                                        {item.categoryLabel}
+                                      </span>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="inline-flex items-center gap-1 min-w-0">
+                                        {item.sourceId && (
+                                          <SourceLogo
+                                            sourceId={item.sourceId}
+                                            name={item.source}
+                                            size="xs"
+                                          />
+                                        )}
+                                        <span className="truncate">{item.source}</span>
+                                      </span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleBookmark(item.id)}
+                                      aria-pressed={saved}
+                                      aria-label={saved ? 'حذف از نشان‌شده‌ها' : 'نشان کردن سرخط'}
+                                      className={`w-6 h-6 rounded-[4px] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                                        saved
+                                          ? 'text-[#005FB8] dark:text-[#60CDFF] bg-[#005FB8]/10 dark:bg-[#60CDFF]/14'
+                                          : 'text-[#6E6E6E] dark:text-[#9E9E9E] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-[#1A1A1A] dark:hover:text-white'
+                                      }`}
+                                    >
+                                      <Bookmark className="w-3.5 h-3.5" fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
+                                    </button>
                                   </div>
-                                  <div className="min-w-0 flex-1">
-                                    <h3 className="font-display text-[16.5px] leading-[1.35] text-[#1A1A1A] dark:text-white group-hover:text-[#005FB8] dark:group-hover:text-[#60CDFF] transition-colors mb-1 line-clamp-2">
-                                      {item.title}
-                                    </h3>
-                                    <p className="text-[11px] text-[#5C5C5C] dark:text-[#A8A8A8] truncate">
-                                      {item.source} · {item.jalaliDate}
-                                    </p>
-                                  </div>
-                                </button>
-                              </li>
-                            ))}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedArticle(item)}
+                                    className="w-full text-right flex items-start gap-2.5 cursor-pointer"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <h3 className="font-display text-[15.5px] leading-[1.35] text-[#1A1A1A] dark:text-white group-hover:text-[#005FB8] dark:group-hover:text-[#60CDFF] transition-colors line-clamp-2">
+                                        {item.title}
+                                      </h3>
+                                      <p className="text-[11.5px] leading-[1.6] text-[#5C5C5C] dark:text-[#B4B4B4] line-clamp-1">
+                                        {item.summary}
+                                      </p>
+                                    </div>
+
+                                    <div className="w-20 sm:w-[86px] aspect-[4/3] rounded-[6px] overflow-hidden bg-[#0F172A] border border-black/[0.06] dark:border-white/[0.08] shrink-0">
+                                      <EditorialImage
+                                        src={item.imageUrl}
+                                        alt={item.title}
+                                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                      />
+                                    </div>
+                                  </button>
+                                </li>
+                              );
+                            })}
                           </ol>
+
+                          <div className="mt-auto pt-3 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                document.getElementById('archive-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }}
+                              className="winui-control w-full h-9 rounded-[5px] inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#1A1A1A] dark:text-white cursor-pointer"
+                            >
+                              <span>مشاهده آرشیو کامل</span>
+                              <ArrowDown className="w-3.5 h-3.5 text-[#005FB8] dark:text-[#60CDFF]" aria-hidden="true" />
+                            </button>
+                          </div>
                         </aside>
                       </section>
                     )}
@@ -682,6 +756,13 @@ export default function App() {
 
                                   <div className="p-4 flex-1 flex flex-col">
                                     <div className="flex items-center gap-1.5 text-[11.5px] text-[#5C5C5C] dark:text-[#A8A8A8] mb-1.5">
+                                      {article.sourceId && (
+                                        <SourceLogo
+                                          sourceId={article.sourceId}
+                                          name={article.source}
+                                          size="sm"
+                                        />
+                                      )}
                                       <span className="font-semibold text-[#005FB8] dark:text-[#60CDFF] truncate">
                                         {article.source}
                                       </span>
@@ -758,7 +839,7 @@ export default function App() {
                               </div>
                               <div className="h-[5px] w-full rounded-full bg-black/[0.08] dark:bg-white/[0.1] overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-gradient-to-l from-[#005FB8] to-[#3B9DF5] dark:from-[#60CDFF] dark:to-[#0078D4] transition-all duration-300"
+                                  className="h-full rounded-full bg-[#005FB8] dark:bg-[#60CDFF] transition-all duration-300"
                                   style={{ width: `${Math.max(10, cat.pct)}%` }}
                                 />
                               </div>
@@ -814,8 +895,15 @@ export default function App() {
                                       {article.categoryLabel}
                                     </span>
                                     <span aria-hidden="true">·</span>
-                                    <span className="font-medium text-[#2A2A2A] dark:text-[#EAEAEA]">
-                                      {article.source}
+                                    <span className="inline-flex items-center gap-1 font-medium text-[#2A2A2A] dark:text-[#EAEAEA]">
+                                      {article.sourceId && (
+                                        <SourceLogo
+                                          sourceId={article.sourceId}
+                                          name={article.source}
+                                          size="xs"
+                                        />
+                                      )}
+                                      <span>{article.source}</span>
                                     </span>
                                   </div>
 
@@ -960,6 +1048,25 @@ export default function App() {
           }}
         />
 
+        {/* Flat 2D Floating Scroll-to-Top Button (left side in RTL to avoid sidebar) */}
+        <AnimatePresence>
+          {showScrollTop && !selectedArticle && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="بازگشت به بالای صفحه"
+              title="بازگشت به بالای صفحه"
+              className="winui-control fixed bottom-5 left-5 z-30 w-10 h-10 rounded-[6px] inline-flex items-center justify-center text-[#005FB8] dark:text-[#60CDFF] cursor-pointer"
+            >
+              <ArrowUp className="w-4 h-4" aria-hidden="true" />
+            </motion.button>
+          )}
+        </AnimatePresence>
+
         {/* WinUI 3 Floating InfoBar Toast */}
         <AnimatePresence>
           {notice && (
@@ -970,7 +1077,7 @@ export default function App() {
               transition={{ duration: 0.18 }}
               role="status"
               aria-live="polite"
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] winui-acrylic px-4 py-2.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.12] shadow-xl text-[12.5px] font-medium text-[#1A1A1A] dark:text-white whitespace-nowrap"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] winui-acrylic px-4 py-2.5 rounded-[8px] border border-black/[0.1] dark:border-white/[0.14] text-[12.5px] font-medium text-[#1A1A1A] dark:text-white whitespace-nowrap"
             >
               {notice}
             </motion.div>
